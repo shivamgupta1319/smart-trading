@@ -5,9 +5,9 @@ set -euo pipefail
 # Docker Hub as shivam13gupta/smart-trading-{api,engine,frontend}. work-pc then
 # only pulls them (infra/scripts/deploy.sh) — no source/Node/Python needed there.
 #
-# NOTE ON DOCKER ACCOUNTS: the default docker login on this dev PC is a DIFFERENT
-# Hub account (e.g. wisfluxp) that has NO push rights to the shivam13gupta/* repos,
-# so a plain `docker push` fails with "denied: requested access to the resource is
+# NOTE ON DOCKER ACCOUNTS: the default docker login on this dev PC may belong to
+# an account that has NO push rights to the shivam13gupta/* repos, so a plain
+# `docker push` may fail with "denied: requested access to the resource is
 # denied". We therefore push via a SECOND, isolated docker config that is logged in
 # as shivam13gupta. Override with DOCKER_CFG=... if your account dir differs.
 #
@@ -38,7 +38,6 @@ echo "==> Repo root : $REPO_ROOT"
 echo "==> GIT_SHA   : $GIT_SHA"
 echo "==> Platform  : $PLATFORM"
 echo "==> Docker cfg: $DOCKER_CFG"
-echo "==> Tag       : $TAG"
 echo
 
 # Build only the image(s) named as args (api|engine|frontend), or all if none given.
