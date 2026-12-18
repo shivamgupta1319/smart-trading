@@ -39,3 +39,40 @@ def stop_exit_price(is_buy: bool, stop: float, live: float) -> float:
 def target_exit_price(target: float) -> float:
     """Booked price for a target hit: the level, not the (better) live price."""
     return target
+
+
+def target_from_entry(is_buy: bool, entry: float, stop: float, r_multiple: float) -> float:
+    """The target as a fixed reward:risk multiple of the REAL entry price.
+
+    A swing signal is found on a completed candle but the trade is entered later (the
+    next bar's open in the backtest, the live quote in the scanner). A target measured
+    from the signal candle's close then sits anywhere from 2R to 10R from the entry that
+    was actually taken. Measured from the entry, a 3R bucket is 3R.
+    """
+    risk = abs(entry - stop)
+    return entry + r_multiple * risk if is_buy else entry - r_multiple * risk
+
+
+def swing_peak(is_buy: bool, entry: float, stored_peak: float | None, latest: float,
+               bar_extremes_since_entry=()) -> float:
+    """Best price a swing trade has seen since entry: the highest high for a long, the
+    lowest low for a short.
+
+    Takes the stored peak, the live price and the extremes of the daily bars AFTER the
+    entry day. The bars matter: the scanner polls every couple of minutes and can miss a
+    high, and a peak that was never stored (the old code stored it only when the stop
+    moved) is recovered from them. The backtest trails from bar highs in the same way.
+    """
+    values = [float(entry), float(latest)]
+    if stored_peak is not None and math.isfinite(float(stored_peak)) and float(stored_peak) > 0:
+        values.append(float(stored_peak))
+    values.extend(float(v) for v in bar_extremes_since_entry if v is not None and math.isfinite(float(v)))
+    return max(values) if is_buy else min(values)
+
+
+def chandelier_stop(is_buy: bool, peak: float, atr: float, mult: float, current_stop: float) -> float:
+    """The trailing stop after a ratchet: peak ∓ mult × ATR, never looser than it was."""
+    if not (atr and atr > 0):
+        return current_stop
+    candidate = peak - mult * atr if is_buy else peak + mult * atr
+    return max(current_stop, candidate) if is_buy else min(current_stop, candidate)

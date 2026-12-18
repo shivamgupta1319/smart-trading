@@ -228,3 +228,28 @@ What to come back to, and when:
 - **Still to build when there is data:** the periodic report on whether the switch-approved
   book is ahead of the main book (stage C of market-condition switching).
 
+
+## Audit of the live paper book, 2026-12-18
+
+Read from the live database after four weeks of paper trading: intraday 23 closed trades,
+−₹3,262; swing 17 closed trades, all losses, −₹3,402, with 56 still open at about +₹3,670.
+Swing trades have no time limit, so losers close within days and winners stay open for
+weeks: the closed list alone looks far worse than the book is.
+
+The owner's decisions that day: protect swing profit and add a time limit for trades that
+go nowhere (both measured in the backtest before they are switched on); pause the intraday
+pairs; show India VIX and record it on each trade without blocking anything; add an Indexes
+page (Indian and global).
+
+- [x] The best price of a swing trade is stored on every pass and recovered from the daily
+  candles since entry. It was stored only when the stop moved, so the trailing stop could
+  start from a lower price than the trade had reached (ENDURANCE: stored 2,583.6, real high
+  3,067.4)
+- [x] A swing target is the planned multiple (3R, 4R, 5R) of the price actually paid. It was
+  measured from the signal candle's close, which made live targets anything from 2R to 10R.
+  Backtest and live use the same rule (`TARGET_FROM_ENTRY`, on)
+- [ ] Profit protection and the time limit for flat trades: build switched off, measure, decide
+- [ ] Pause the intraday pairs; show closed, open and combined results on the Portfolio and
+  in the daily message
+- [ ] Indexes page and India VIX on every trade
+- [ ] Review report, about mid February 2027

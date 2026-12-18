@@ -447,3 +447,28 @@ def test_strategy_without_a_signal_column_is_reported_not_silent():
     assert scanner.warn_cannot_evaluate("TEST", "VWAP_MACD_RSI", "5m", 20) is False  # once a day
     assert ("TEST", "VWAP_MACD_RSI") in scanner.cannot_evaluate
 
+
+
+def test_swing_target_is_measured_from_the_entry_not_the_signal_close(monkeypatch):
+    """Audit 2026-12-18: the signal candle closes at 110 with the stop at 90, the trade is
+    entered at the next open, 100. SHORT_SWING plans 3R. From the close that is 170 (7R
+    from the entry, never reached here); from the entry it is 130, reached on bar 5."""
+    import backtest_config as bc
+    import strategies.base as base
+
+    df = _flat_swing_frame()
+    df.iloc[0, df.columns.get_loc("Close")] = 110.0
+    df.iloc[0, df.columns.get_loc("High")] = 110.0
+    df.iloc[5, df.columns.get_loc("High")] = 135.0
+    sps = bc.slippage_per_share
+    entry = 100.0 + sps(100.0)
+
+    sim = _SwingHold().simulate(df)
+    qty = sim["trade_log"][0]["qty"]
+    assert sim["trade_log"][0]["exit_ts"] == df.index[5]
+    assert sim["gross_trades"][0] == pytest.approx((130.0 - sps(130.0) - entry) * qty, abs=0.01)
+
+    # Switched off (only for a before/after comparison): the target is 170, never hit.
+    monkeypatch.setattr(base, "TARGET_FROM_ENTRY", False)
+    old = _SwingHold().simulate(df)
+    assert old["trade_log"][0]["exit_ts"] == df.index[-1]

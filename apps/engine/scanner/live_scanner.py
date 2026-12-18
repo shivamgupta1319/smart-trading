@@ -23,8 +23,12 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from db.client import engine
 from strategies import STRATEGY_REGISTRY, STRATEGY_HOLD_DURATIONS
+from backtest_config import TARGET_FROM_ENTRY, target_r_for_bucket
 from entry_limits import candle_length, entry_allowed, intraday_entry_time_ok, limits_for_bucket
-from live_fills import entry_geometry_ok, stop_exit_price, target_exit_price
+from live_fills import (
+    chandelier_stop, entry_geometry_ok, stop_exit_price, swing_peak, target_exit_price,
+    target_from_entry,
+)
 from data_checks import back_adjust
 from market_calendar import is_trading_day, session_is_live
 from market_condition import aligned, breadth_pct, direction_from_moves, move_from_day_open
@@ -407,6 +411,11 @@ def check_and_fire_signal(config, cache, last_fired_times):
         entry_price = round(float(live_price), 2)
         stop_loss = round(float(latest.get('stop_loss', latest['Close'] * 0.98)), 2)
         target = round(float(latest.get('target', latest['Close'] * 1.04)), 2)
+        # Swing buckets: the planned reward:risk is measured from the price actually
+        # paid, not from the signal candle's close (the backtest does the same).
+        bucket_r = target_r_for_bucket(hold_duration)
+        if TARGET_FROM_ENTRY and bucket_r is not None:
+            target = round(target_from_entry(signal_type == "BUY", entry_price, stop_loss, bucket_r), 2)
         ok, why = entry_geometry_ok(signal_type == "BUY", entry_price, stop_loss, target)
         if not ok:
             print(f"  [INFO] {symbol} ({strategy_name}): signal dropped — {why}")
@@ -643,8 +652,7 @@ def auto_close_signals(cache):
             else:
                 # ── SWING / MID / LONG: ATR chandelier trailing stop, no partials,
                 # no reversal. Exit happens below at the fixed target OR trailed SL.
-                peak = float(trade.get('peakPrice') or entry)
-                peak = max(peak, latest_price) if is_buy else min(peak, latest_price)
+                stored_peak = float(trade.get('peakPrice') or entry)
                 atr_val = None
                 # DAILY ATR — not the 15m recent_df — so the chandelier trail matches
                 # the backtest (SWING_TRAIL_ATR_PERIOD on daily bars). Previously this
@@ -655,6 +663,15 @@ def auto_close_signals(cache):
                 # n=90 (not the 30 default): LONG_POSITIONAL's time-stop counts up to
                 # 40 bars, so a 30-bar window could never reach it.
                 daily_df = get_recent_daily_candles(symbol, n=90)
+                entry_day = entry_date_ist(trade.get('entryTime'))
+                # The peak is the best price since entry, from the daily bars after the
+                # entry day as well as this poll: a high between two polls, or one from
+                # before the peak was being stored, still counts (as in the backtest).
+                bar_extremes = ()
+                if entry_day and not daily_df.empty:
+                    after_entry = daily_df[daily_df.index.date > entry_day]
+                    bar_extremes = tuple(after_entry['High' if is_buy else 'Low'].dropna())
+                peak = swing_peak(is_buy, entry, stored_peak, latest_price, bar_extremes)
                 if not daily_df.empty and len(daily_df) > SWING_TRAIL_ATR_PERIOD:
                     try:
                         atr_series = ta.atr(
@@ -665,13 +682,14 @@ def auto_close_signals(cache):
                             atr_val = float(atr_series.dropna().iloc[-1])
                     except Exception:
                         atr_val = None
-                if atr_val and atr_val > 0:
-                    mult = trail_mult_for_bucket(hold_duration)
-                    new_sl = peak - mult * atr_val if is_buy else peak + mult * atr_val
-                    sl_better = (is_buy and new_sl > sl) or (not is_buy and new_sl < sl)
-                    if sl_better:
-                        update_trailing_sl(signal_id, new_sl, "TRAILING", peak)
-                        sl = new_sl
+                new_sl = chandelier_stop(is_buy, peak, atr_val, trail_mult_for_bucket(hold_duration), sl)
+                if new_sl != sl:
+                    update_trailing_sl(signal_id, new_sl, "TRAILING", peak)
+                    sl = new_sl
+                elif round(peak, 2) != round(stored_peak, 2):
+                    # The stop did not move but the peak did: store it, or the trail
+                    # later starts from a lower price than the trade really reached.
+                    update_trailing_sl(signal_id, sl, current_state, peak)
 
                 # ── Time-stop (F3): exit flat after N daily bars held ──
                 # Mirrors the swing walk in strategies/base.py. "N bars held, neither
@@ -682,7 +700,6 @@ def auto_close_signals(cache):
                 # Needs a parseable entry date and real candles; without either we
                 # leave the trade alone rather than close it on a guess.
                 time_stop_bars = time_stop_bars_for_bucket(hold_duration)
-                entry_day = entry_date_ist(trade.get('entryTime'))
                 if time_stop_bars is not None and entry_day and not daily_df.empty:
                     bars_held = int((daily_df.index.date > entry_day).sum())
                     if bars_held >= time_stop_bars:
