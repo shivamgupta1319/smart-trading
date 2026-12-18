@@ -365,6 +365,13 @@ export function Navbar() {
           News
         </NavLink>
         <NavLink
+          to="/indexes"
+          className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+        >
+          <span className="nav-icon" aria-hidden="true">🌐</span>
+          Indexes
+        </NavLink>
+        <NavLink
           to="/sectors"
           className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
         >

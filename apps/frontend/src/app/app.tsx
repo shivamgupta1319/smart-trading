@@ -5,6 +5,7 @@ import { Dashboard } from "../pages/Dashboard";
 import { StockDetail } from "../pages/StockDetail";
 import { LiveScanner } from "../pages/LiveScanner";
 import { MarketNews } from "../pages/MarketNews";
+import { Indexes } from "../pages/Indexes";
 import { Sectors } from "../pages/Sectors";
 import { SectorDetail } from "../pages/SectorDetail";
 import { Portfolio } from "../pages/Portfolio";
@@ -28,6 +29,7 @@ export default function App() {
         <Route path="/portfolio" element={<Portfolio />} />
         <Route path="/scorecard" element={<Scorecard />} />
         <Route path="/news" element={<MarketNews />} />
+        <Route path="/indexes" element={<Indexes />} />
         <Route path="/sectors" element={<Sectors />} />
         <Route path="/sectors/:sectorName" element={<SectorDetail />} />
         <Route path="/backtesting" element={<Backtesting />} />

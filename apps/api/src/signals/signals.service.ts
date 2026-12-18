@@ -195,6 +195,7 @@ export class SignalsService {
             regimeAtEntry: dto.marketRegime ?? null,
             marketDirectionAtEntry: dto.marketDirection ?? null,
             breadthAtEntry: dto.marketBreadthPct ?? null,
+            vixAtEntry: dto.indiaVix ?? null,
             alignedWithMarket: dto.alignedWithMarket ?? null,
             switchApproved: switchRule?.approved ?? null,
           },
