@@ -472,3 +472,64 @@ def test_swing_target_is_measured_from_the_entry_not_the_signal_close(monkeypatc
     monkeypatch.setattr(base, "TARGET_FROM_ENTRY", False)
     old = _SwingHold().simulate(df)
     assert old["trade_log"][0]["exit_ts"] == df.index[-1]
+
+
+def _swing_rules(monkeypatch, breakeven=0.0, stale_short=0, min_r=0.5):
+    import backtest_config as bc
+    monkeypatch.setattr(bc, "SWING_EXIT_RULES", {
+        "BREAKEVEN_AT_R": breakeven, "STALE_MIN_R": min_r,
+        "STALE_BARS": {"SHORT_SWING": stale_short, "MID_SWING": 0, "LONG_POSITIONAL": 0},
+    })
+
+
+def test_new_swing_exit_rules_are_off_by_default():
+    import backtest_config as bc
+    assert bc.breakeven_at_r() is None
+    assert bc.stale_exit_for_bucket("SHORT_SWING")[0] is None
+    assert bc.stale_exit_for_bucket("INTRADAY")[0] is None
+
+
+def test_breakeven_turns_a_round_trip_loss_into_a_flat_trade(monkeypatch):
+    """Entry 100, stop 90. Bar 3 trades at 118 (+1.8R); the last bar falls to 89.
+    Without the rule the trade is stopped at 90. With it (1.5R) the stop is at the
+    entry from bar 4, and bar 14's fall closes the trade there."""
+    import backtest_config as bc
+
+    df = _flat_swing_frame()
+    df.iloc[3, df.columns.get_loc("High")] = 118.0
+    df.iloc[14, df.columns.get_loc("Low")] = 89.0
+    sps = bc.slippage_per_share
+    entry = 100.0 + sps(100.0)
+
+    off = _SwingHold().simulate(df)
+    qty = off["trade_log"][0]["qty"]
+    assert off["gross_trades"][0] == pytest.approx((90.0 - sps(90.0) - entry) * qty, abs=0.01)
+
+    _swing_rules(monkeypatch, breakeven=1.5)
+    on = _SwingHold().simulate(df)
+    # The stop is at the entry from bar 4, which opens at 100, already through it: the
+    # trade is closed at that open. A loss of two slippages, not of the whole risk.
+    assert on["trade_log"][0]["exit_ts"] == df.index[4]
+    assert on["gross_trades"][0] == pytest.approx((100.0 - sps(100.0) - entry) * qty, abs=0.01)
+    assert on["gross_trades"][0] > off["gross_trades"][0]
+
+
+def test_stale_exit_closes_a_flat_trade_but_not_a_working_one(monkeypatch):
+    import backtest_config as bc
+
+    sps = bc.slippage_per_share
+    entry = 100.0 + sps(100.0)
+    # Flat at 100 for 10 bars (entry bar 1, so bar 11 is the 10th held): exit at bar 12's open.
+    _swing_rules(monkeypatch, stale_short=10)
+    df = _flat_swing_frame()
+    sim = _SwingHold().simulate(df)
+    qty = sim["trade_log"][0]["qty"]
+    assert sim["trade_log"][0]["exit_ts"] == df.index[12]
+    assert sim["gross_trades"][0] == pytest.approx((105.0 - sps(105.0) - entry) * qty, abs=0.01)
+
+    # The same trade closing at 106 every day (+0.6R) is working: it is left to run.
+    df = _flat_swing_frame()
+    df["Close"] = 106.0
+    df["High"] = 107.0
+    sim = _SwingHold().simulate(df)
+    assert sim["trade_log"][0]["exit_ts"] == df.index[-1]
