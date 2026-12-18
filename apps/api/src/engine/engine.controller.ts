@@ -178,6 +178,12 @@ export class EngineController {
     return response.data;
   }
 
+  @Get('indexes')
+  async getIndexes() {
+    const response = await this.http.get(`/api/engine/indexes`);
+    return response.data;
+  }
+
   @Get('analysis/dashboard')
   async getDashboardAnalysis() {
     const response = await this.http.get(`/api/engine/analysis/dashboard`);

@@ -247,6 +247,10 @@ ALTER TABLE "Trade"
   ADD COLUMN IF NOT EXISTS "breadthAtEntry"         DOUBLE PRECISION,
   ADD COLUMN IF NOT EXISTS "alignedWithMarket"      BOOLEAN;
 
+-- India VIX at entry (see apps/engine/routers/indexes.py)
+ALTER TABLE "Trade"
+  ADD COLUMN IF NOT EXISTS "vixAtEntry" DOUBLE PRECISION;
+
 -- Stock data flag (see apps/engine/data_checks.py)
 ALTER TABLE "Stock"
   ADD COLUMN IF NOT EXISTS "dataFlag"       TEXT,

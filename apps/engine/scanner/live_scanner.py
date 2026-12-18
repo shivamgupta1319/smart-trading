@@ -280,6 +280,16 @@ def refresh_market_state(cache: dict) -> None:
             print(f"  [WARN] market regime not updated: {e}")
 
 
+def india_vix_now() -> float | None:
+    """India VIX for the label on a new trade (cached five minutes). Never raises."""
+    try:
+        from routers.indexes import india_vix
+        return india_vix()
+    except Exception as e:
+        print(f"  [WARN] India VIX not read: {e}")
+        return None
+
+
 # Newest candle each cell has already been evaluated on: {(symbol, tf, strategy): timestamp}.
 last_evaluated = {}
 # How many just-completed candles to look back over when a cycle ran long.
@@ -434,6 +444,7 @@ def check_and_fire_signal(config, cache, last_fired_times):
             "marketDirection": market_state["direction"],
             "marketBreadthPct": market_state["breadth"],
             "alignedWithMarket": aligned(signal_type, market_state["direction"]),
+            "indiaVix": india_vix_now(),
         }
 
         print(f"  🚨 SIGNAL: {signal_type} {symbol} @ ₹{payload['entryPrice']} ({strategy_name})")

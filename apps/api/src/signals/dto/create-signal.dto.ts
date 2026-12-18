@@ -40,6 +40,11 @@ export class CreateSignalDto {
   @IsBoolean()
   @IsOptional()
   alignedWithMarket?: boolean | null;
+
+  /** India VIX when the trade was opened. A label only: nothing is blocked on it. */
+  @IsNumber()
+  @IsOptional()
+  indiaVix?: number | null;
 }
 
 

@@ -12,6 +12,7 @@ from routers.custom_strategy import router as custom_strategy_router
 from routers.broker import router as broker_router
 from routers.regime import router as regime_router
 from routers.luck_check import router as luck_check_router
+from routers.indexes import router as indexes_router
 from routers.analysis import router as analysis_router
 
 load_dotenv()
@@ -67,6 +68,10 @@ app.include_router(
 )
 app.include_router(
     luck_check_router, prefix="/api/engine", tags=["luck-check"],
+    dependencies=[Depends(require_api_key)],
+)
+app.include_router(
+    indexes_router, prefix="/api/engine", tags=["indexes"],
     dependencies=[Depends(require_api_key)],
 )
 # Analysis hits paid LLMs — also rate-limited per IP.

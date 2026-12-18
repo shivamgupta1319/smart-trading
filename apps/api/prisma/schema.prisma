@@ -184,6 +184,7 @@ model Trade {
   marketDirectionAtEntry String?   // the day so far across the roster: UP | DOWN | FLAT
   breadthAtEntry         Float?    // % of roster stocks above their day open
   alignedWithMarket      Boolean?  // BUY in UP / SELL in DOWN = true; the reverse = false; FLAT = null
+  vixAtEntry             Float?    // India VIX at entry (label only; recorded since 2026-12)
   // What the market-condition rule table said when the trade was opened (SwitchRule):
   // false = its strategy is switched off in that regime; true = on; null = no evidence or
   // no regime. Nothing is blocked by it: it only decides which book the trade counts in.
