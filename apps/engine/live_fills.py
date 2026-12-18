@@ -76,3 +76,35 @@ def chandelier_stop(is_buy: bool, peak: float, atr: float, mult: float, current_
         return current_stop
     candidate = peak - mult * atr if is_buy else peak + mult * atr
     return max(current_stop, candidate) if is_buy else min(current_stop, candidate)
+
+
+def swing_breakeven_stop(is_buy: bool, entry: float, risk: float, peak: float, at_r: float | None,
+                   current_stop: float) -> float:
+    """Profit protection for a swing trade: once its best price has been `at_r` times the
+    risk beyond the entry, the stop is never below the entry again (above, for a short).
+
+    Why: on the live book of 2026-12-18 six trades that had been above +1.5R still had the
+    stop at the original level, and three closed losers had first been above +1R. The
+    chandelier trail is 5 to 8 daily ranges wide, so it does not protect a gain of that size.
+    `at_r` None or 0 turns the rule off; `risk` is entry to the ORIGINAL stop, per share.
+    """
+    if not at_r or at_r <= 0 or not risk or risk <= 0:
+        return current_stop
+    reached = (peak - entry) if is_buy else (entry - peak)
+    if reached < at_r * risk:
+        return current_stop
+    return max(current_stop, entry) if is_buy else min(current_stop, entry)
+
+
+def is_stale(is_buy: bool, entry: float, risk: float, bars_held: int, last_close: float,
+             stale_bars: int | None, min_r: float) -> bool:
+    """A swing trade that has gone nowhere: held `stale_bars` completed daily candles or
+    more and its last completed close is still below `min_r` times the risk in profit.
+
+    Unlike the blind time-stop (which cut every trade at N days and was measured to hurt
+    15 of 16 strategies), a trade that is working is left alone. None or 0 = rule off.
+    """
+    if not stale_bars or stale_bars <= 0 or bars_held < stale_bars or not risk or risk <= 0:
+        return False
+    progress = (last_close - entry) if is_buy else (entry - last_close)
+    return progress < min_r * risk

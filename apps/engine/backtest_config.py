@@ -37,7 +37,7 @@ def _i(name: str, default: int) -> int:
 # whenever the fill/exit model changes so stored reports produced by an older engine
 # are identifiable — they won't reproduce. Current model: C3 (live intraday exits) + F3
 # (swing time-stop).
-ENGINE_VERSION = os.getenv("BT_ENGINE_VERSION", "2026.11.19-risk5x")
+ENGINE_VERSION = os.getenv("BT_ENGINE_VERSION", "2026.12.18-entry-target")
 
 
 # Buying-power multiple by hold bucket. Intraday (MIS) deploys ~5× the cell fund as
@@ -278,6 +278,39 @@ TIME_STOP_BARS_BY_BUCKET = {
     "MID_SWING": _i("TIME_STOP_BARS_MID_SWING", 0),
     "LONG_POSITIONAL": _i("TIME_STOP_BARS_LONG_POSITIONAL", 0),
 }
+
+
+# --- Swing profit protection and the exit for trades that go nowhere ------------
+# Owner's decision 2026-12-18, after the audit of the live book. BOTH ARE OFF until a
+# before/after backtest (tools/backtest_all.py, inside the engine container) shows they do
+# not make the pooled result worse. Backtest (strategies/base.py) and live
+# (scanner/live_scanner.py) share the rule itself: live_fills.breakeven_stop / is_stale.
+# Set on the engine AND the scanner.
+#   SWING_BREAKEVEN_AT_R   once a trade's best price is this many R past the entry, the
+#                          stop is moved to the entry. 0 = off. Proposed: 1.5.
+#   STALE_EXIT_BARS_*      a trade held this many completed daily candles whose last close
+#                          is below STALE_EXIT_MIN_R in profit is closed at the next open.
+#                          0 = off. Proposed: 15 / 25 / 40 with STALE_EXIT_MIN_R 0.5.
+SWING_EXIT_RULES = {
+    "BREAKEVEN_AT_R": _f("SWING_BREAKEVEN_AT_R", 0.0),
+    "STALE_MIN_R": _f("STALE_EXIT_MIN_R", 0.5),
+    "STALE_BARS": {
+        "SHORT_SWING": _i("STALE_EXIT_BARS_SHORT_SWING", 0),
+        "MID_SWING": _i("STALE_EXIT_BARS_MID_SWING", 0),
+        "LONG_POSITIONAL": _i("STALE_EXIT_BARS_LONG_POSITIONAL", 0),
+    },
+}
+
+
+def breakeven_at_r() -> float | None:
+    v = SWING_EXIT_RULES["BREAKEVEN_AT_R"]
+    return v if v and v > 0 else None
+
+
+def stale_exit_for_bucket(bucket: str | None) -> tuple[int | None, float]:
+    """(bars, minimum R) of the stale-trade exit for a bucket; bars None = off."""
+    n = SWING_EXIT_RULES["STALE_BARS"].get(bucket) if bucket else None
+    return (n if n and n > 0 else None), float(SWING_EXIT_RULES["STALE_MIN_R"])
 
 
 def time_stop_bars_for_bucket(bucket: str | None) -> int | None:

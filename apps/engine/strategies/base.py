@@ -8,8 +8,9 @@ from backtest_config import (
     RISK, CostModel, uses_trailing_exit, trail_mult_for_bucket, SWING_TRAIL_ATR_PERIOD,
     LEVERAGE_INTRADAY, LEVERAGE_DELIVERY, RISK_PER_TRADE_PCT, time_stop_bars_for_bucket,
     MAX_COST_TO_RISK, cost_to_risk, slippage_per_share, TARGET_FROM_ENTRY, target_r_for_bucket,
+    breakeven_at_r, stale_exit_for_bucket,
 )
-from live_fills import target_from_entry
+from live_fills import swing_breakeven_stop, is_stale, target_from_entry
 from entry_limits import candle_length, entry_allowed, intraday_entry_time_ok, limits_for_bucket
 from intraday_exits import (
     PHASE2_TRIGGER, PHASE3_TRIGGER, REVERSAL_ZONE_START,
@@ -208,6 +209,9 @@ class BaseStrategy(ABC):
         # scanner/live_scanner.auto_close_signals — see backtest_config (audit F3).
         time_stop_bars = time_stop_bars_for_bucket(_bucket)
         bucket_r = target_r_for_bucket(_bucket)
+        # Profit protection and the stale-trade exit (both off unless configured).
+        be_at_r = breakeven_at_r() if trailing else None
+        stale_bars, stale_min_r = stale_exit_for_bucket(_bucket) if trailing else (None, 0.0)
         # A single-cell backtest simulates ONE portfolio slot (₹10k) traded
         # repeatedly, so its P&L/ROI is comparable to one live slot rather than
         # to the whole ₹1L account.
@@ -368,6 +372,15 @@ class BaseStrategy(ABC):
                         else:
                             exit_price, exit_idx = c[j], j  # series ends → mark to close
                         break
+                    # Stale trade: held N bars and this bar's close is still short of
+                    # the minimum profit. Known at the close, so it exits at the next
+                    # open, as the time-stop does.
+                    if is_stale(ttype == 1, entry, risk_per_share, j - entry_idx, c[j], stale_bars, stale_min_r):
+                        if j + 1 < n:
+                            exit_price, exit_idx = o[j + 1], j + 1
+                        else:
+                            exit_price, exit_idx = c[j], j
+                        break
                     # Ratchet the trailing stop using THIS bar's extreme, applied to
                     # the NEXT bar (so no intrabar lookahead).
                     if trailing:
@@ -383,6 +396,9 @@ class BaseStrategy(ABC):
                             new_sl = px_peak + trail_mult * atr[j]
                             if new_sl < cur_sl:
                                 cur_sl = new_sl
+                        # Profit protection: stop to the entry once the trade has been
+                        # far enough ahead. Like the trail, it applies from the next bar.
+                        cur_sl = swing_breakeven_stop(ttype == 1, entry, risk_per_share, px_peak, be_at_r, cur_sl)
                 if exit_price is None:
                     exit_price = c[n - 1]  # still open at series end → mark to last close
 

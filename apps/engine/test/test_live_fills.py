@@ -10,8 +10,8 @@ import pytest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from live_fills import (  # noqa: E402
-    chandelier_stop, entry_geometry_ok, stop_exit_price, swing_peak, target_exit_price,
-    target_from_entry,
+    swing_breakeven_stop, chandelier_stop, entry_geometry_ok, is_stale, stop_exit_price, swing_peak,
+    target_exit_price, target_from_entry,
 )
 
 
@@ -227,3 +227,25 @@ def test_chandelier_stop_only_tightens():
     assert chandelier_stop(True, 2600.0, 70.0, 8.0, 2453.0) == 2453.0   # would loosen: kept
     assert chandelier_stop(False, 90.0, 2.0, 5.0, 104.0) == 100.0
     assert chandelier_stop(True, 3067.4, None, 8.0, 2453.0) == 2453.0   # no ATR: unchanged
+
+
+def test_breakeven_moves_the_stop_to_the_entry_once_far_enough_ahead():
+    # Entry 100, original stop 90 (risk 10), rule at 1.5R = a best price of 115.
+    assert swing_breakeven_stop(True, 100, 10, 114.9, 1.5, 90) == 90
+    assert swing_breakeven_stop(True, 100, 10, 115.0, 1.5, 90) == 100
+    assert swing_breakeven_stop(True, 100, 10, 130.0, 1.5, 108) == 108   # the trail is already higher
+    assert swing_breakeven_stop(False, 100, 10, 85.0, 1.5, 110) == 100
+    # Off: None or 0.
+    assert swing_breakeven_stop(True, 100, 10, 150.0, None, 90) == 90
+    assert swing_breakeven_stop(True, 100, 10, 150.0, 0, 90) == 90
+
+
+def test_stale_needs_both_the_days_and_too_little_profit():
+    # Entry 100, risk 10, rule: 15 days and still below +0.5R (105).
+    assert is_stale(True, 100, 10, 14, 101, 15, 0.5) is False     # not long enough
+    assert is_stale(True, 100, 10, 15, 101, 15, 0.5) is True
+    assert is_stale(True, 100, 10, 30, 105, 15, 0.5) is False     # working: left alone
+    assert is_stale(True, 100, 10, 30, 95, 15, 0.5) is True       # losing and old
+    assert is_stale(False, 100, 10, 15, 99, 15, 0.5) is True
+    assert is_stale(True, 100, 10, 99, 101, None, 0.5) is False   # off
+    assert is_stale(True, 100, 10, 99, 101, 0, 0.5) is False

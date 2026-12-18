@@ -23,11 +23,11 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 from db.client import engine
 from strategies import STRATEGY_REGISTRY, STRATEGY_HOLD_DURATIONS
-from backtest_config import TARGET_FROM_ENTRY, target_r_for_bucket
+from backtest_config import TARGET_FROM_ENTRY, breakeven_at_r, stale_exit_for_bucket, target_r_for_bucket
 from entry_limits import candle_length, entry_allowed, intraday_entry_time_ok, limits_for_bucket
 from live_fills import (
-    chandelier_stop, entry_geometry_ok, stop_exit_price, swing_peak, target_exit_price,
-    target_from_entry,
+    swing_breakeven_stop, chandelier_stop, entry_geometry_ok, is_stale, stop_exit_price, swing_peak,
+    target_exit_price, target_from_entry,
 )
 from data_checks import back_adjust
 from market_calendar import is_trading_day, session_is_live
@@ -683,6 +683,11 @@ def auto_close_signals(cache):
                     except Exception:
                         atr_val = None
                 new_sl = chandelier_stop(is_buy, peak, atr_val, trail_mult_for_bucket(hold_duration), sl)
+                # Profit protection (off unless SWING_BREAKEVEN_AT_R is set): the risk is
+                # entry to the ORIGINAL stop, as in the backtest.
+                original_sl = float(trade.get('originalStopLoss') or trade['stopLoss'])
+                risk_per_share = abs(entry - original_sl)
+                new_sl = swing_breakeven_stop(is_buy, entry, risk_per_share, peak, breakeven_at_r(), new_sl)
                 if new_sl != sl:
                     update_trailing_sl(signal_id, new_sl, "TRAILING", peak)
                     sl = new_sl
@@ -708,6 +713,24 @@ def auto_close_signals(cache):
                         close_reason = (
                             f"TIME-STOP ({hold_duration}: held {bars_held} bars "
                             f">= {time_stop_bars})"
+                        )
+
+                # ── Stale trade: held N completed daily candles and the last completed
+                # close is still short of the minimum profit (off unless configured).
+                # Same rule and same bar as the backtest walk in strategies/base.py.
+                stale_bars, stale_min_r = stale_exit_for_bucket(hold_duration)
+                if not should_close and stale_bars is not None and entry_day and not daily_df.empty:
+                    completed = daily_df[daily_df.index.date > entry_day]
+                    completed = completed[completed.index.date < datetime.now(IST).date()]
+                    if len(completed) and is_stale(
+                        is_buy, entry, risk_per_share, len(completed),
+                        float(completed['Close'].iloc[-1]), stale_bars, stale_min_r,
+                    ):
+                        should_close = True
+                        exit_price = latest_price
+                        close_reason = (
+                            f"STALE ({hold_duration}: held {len(completed)} days, "
+                            f"still below +{stale_min_r}R)"
                         )
 
             # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
