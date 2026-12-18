@@ -217,6 +217,14 @@ TARGET_R_BY_BUCKET = {
 }
 
 
+# The bucket target is measured from the price the trade is ENTERED at (next bar's open in
+# the backtest, the live quote in the scanner), not from the signal candle's close. From
+# the close, a gap between the two turned the planned 3R/4R/5R into 2R to 10R on the live
+# book (audit 2026-12-18). 0 restores the old behaviour, for a before/after backtest only;
+# set it on the engine AND the scanner.
+TARGET_FROM_ENTRY = _i("TARGET_FROM_ENTRY", 1) == 1
+
+
 def target_r_for_bucket(bucket: str | None):
     """Reward:risk multiple to apply for a hold-duration bucket, or None to keep
     the strategy's own target."""

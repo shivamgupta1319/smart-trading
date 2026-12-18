@@ -9,7 +9,10 @@ import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from live_fills import entry_geometry_ok, stop_exit_price, target_exit_price  # noqa: E402
+from live_fills import (  # noqa: E402
+    chandelier_stop, entry_geometry_ok, stop_exit_price, swing_peak, target_exit_price,
+    target_from_entry,
+)
 
 
 def test_long_entry_needs_stop_below_and_target_above():
@@ -199,3 +202,28 @@ def test_a_failed_daily_download_is_not_kept(monkeypatch):
     ls.candles_for_scan("TCS", "1D", {})
     ls.candles_for_scan("TCS", "1D", {})
     assert calls == ["TCS", "TCS"]   # tried again on the next pass
+
+
+def test_target_is_the_planned_multiple_of_the_real_entry():
+    # ETERNAL, 2026-12-02: signal close 382, stop 353.7, entered at 368.7. From the close
+    # the 5R target was 523.6 = 10.3R from the entry. From the entry it is 5R.
+    assert target_from_entry(True, 368.7, 353.7, 5.0) == pytest.approx(443.7)
+    assert target_from_entry(False, 100, 102, 3.0) == pytest.approx(94)
+
+
+def test_peak_is_recovered_from_daily_highs_after_entry():
+    # ENDURANCE: the stored peak was still the entry (2583.6) although the stock had
+    # traded at 3067.4, because the peak was only stored when the stop moved.
+    assert swing_peak(True, 2583.6, 2583.6, 2925.3, (2700.0, 3067.4, 2950.0)) == 3067.4
+    # No bars, no stored peak: the live price or the entry, whichever is better.
+    assert swing_peak(True, 100, None, 97) == 100
+    assert swing_peak(True, 100, None, 104) == 104
+    # A short tracks the lowest low; bad values are ignored.
+    assert swing_peak(False, 100, 99, 98, (97.5, float("nan"))) == 97.5
+
+
+def test_chandelier_stop_only_tightens():
+    assert chandelier_stop(True, 3067.4, 70.0, 8.0, 2453.0) == pytest.approx(2507.4)
+    assert chandelier_stop(True, 2600.0, 70.0, 8.0, 2453.0) == 2453.0   # would loosen: kept
+    assert chandelier_stop(False, 90.0, 2.0, 5.0, 104.0) == 100.0
+    assert chandelier_stop(True, 3067.4, None, 8.0, 2453.0) == 2453.0   # no ATR: unchanged

@@ -7,8 +7,9 @@ import pandas as pd
 from backtest_config import (
     RISK, CostModel, uses_trailing_exit, trail_mult_for_bucket, SWING_TRAIL_ATR_PERIOD,
     LEVERAGE_INTRADAY, LEVERAGE_DELIVERY, RISK_PER_TRADE_PCT, time_stop_bars_for_bucket,
-    MAX_COST_TO_RISK, cost_to_risk, slippage_per_share,
+    MAX_COST_TO_RISK, cost_to_risk, slippage_per_share, TARGET_FROM_ENTRY, target_r_for_bucket,
 )
+from live_fills import target_from_entry
 from entry_limits import candle_length, entry_allowed, intraday_entry_time_ok, limits_for_bucket
 from intraday_exits import (
     PHASE2_TRIGGER, PHASE3_TRIGGER, REVERSAL_ZONE_START,
@@ -206,6 +207,7 @@ class BaseStrategy(ABC):
         # Bars to hold a swing before exiting flat (None = unbounded). Mirrored in
         # scanner/live_scanner.auto_close_signals — see backtest_config (audit F3).
         time_stop_bars = time_stop_bars_for_bucket(_bucket)
+        bucket_r = target_r_for_bucket(_bucket)
         # A single-cell backtest simulates ONE portfolio slot (₹10k) traded
         # repeatedly, so its P&L/ROI is comparable to one live slot rather than
         # to the whole ₹1L account.
@@ -276,6 +278,10 @@ class BaseStrategy(ABC):
 
             sl = sl_arr[i] if math.isfinite(sl_arr[i]) else entry * (0.98 if ttype == 1 else 1.02)
             tp = tp_arr[i] if math.isfinite(tp_arr[i]) else entry * (1.04 if ttype == 1 else 0.96)
+            # Swing buckets: the reward:risk multiple is measured from the entry price
+            # (the quote, before simulated slippage, as live does), not the signal close.
+            if TARGET_FROM_ENTRY and bucket_r is not None:
+                tp = target_from_entry(ttype == 1, entry_raw, sl, bucket_r)
 
             # Validate geometry: SL on the losing side, TP on the winning side.
             valid = (ttype == 1 and sl < entry < tp) or (ttype == -1 and tp < entry < sl)
