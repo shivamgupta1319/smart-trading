@@ -115,6 +115,50 @@ export function summariseBook(trades: DigestTrade[]): BookSummary {
   };
 }
 
+export interface OpenTrade {
+  symbol: string;
+  signalType: string; // "BUY" | "SELL"
+  entryPrice: number;
+  remainingQty: number;
+  realizedPnl: number; // from partial exits already booked
+  entryTime: Date;
+}
+
+export interface OpenBook {
+  trades: number;
+  /** How many of them had a price to value them at. */
+  valued: number;
+  /** Result of the open trades at the latest prices, before exit costs. Null when none could be valued. */
+  unrealised: number | null;
+  /** Calendar days the oldest open trade has been held. */
+  oldestDays: number | null;
+}
+
+/**
+ * What the open trades are worth at the latest prices. Why it is reported: swing trades have
+ * far targets, so losers close within days and winners stay open for weeks. The closed
+ * result alone then looks far worse than the book is (audit of 2026-12-18: 17 closed swing
+ * trades, all losses, while the 56 open ones were ahead).
+ */
+export function openBook(trades: OpenTrade[], prices: Record<string, number | null | undefined>, now: Date): OpenBook {
+  let unrealised = 0;
+  let valued = 0;
+  for (const t of trades) {
+    const price = prices[t.symbol];
+    if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0) continue;
+    const move = t.signalType === 'SELL' ? t.entryPrice - price : price - t.entryPrice;
+    unrealised += move * t.remainingQty + t.realizedPnl;
+    valued += 1;
+  }
+  const oldest = trades.reduce<number | null>((min, t) => (min === null || t.entryTime.getTime() < min ? t.entryTime.getTime() : min), null);
+  return {
+    trades: trades.length,
+    valued,
+    unrealised: valued > 0 ? unrealised : null,
+    oldestDays: oldest === null ? null : Math.floor((now.getTime() - oldest) / 86_400_000),
+  };
+}
+
 export interface DigestData {
   period: Period;
   label: string;
@@ -123,6 +167,8 @@ export interface DigestData {
   byStrategy: Array<{ strategyName: string; trades: number; netPnl: number }>; // main book
   openTrades: number;
   staleOpens: number;
+  /** Optional so an older caller still compiles; absent = not valued. */
+  open?: OpenBook;
   statusChanges: Array<{ symbol: string; strategyName: string; status: string; reason: string | null }>;
   cells: { testing: number; proven: number; paused: number };
 }
@@ -192,9 +238,21 @@ export function formatDigest(d: DigestData): string {
     if (d.statusChanges.length > 8) lines.push(`and ${d.statusChanges.length - 8} more`);
   }
 
+  lines.push('', `Open now: ${d.openTrades}${d.staleOpens > 0 ? ` (${d.staleOpens} open ${STALE_OPEN_DAYS}+ days)` : ''}`);
+  if (d.open && d.open.unrealised !== null) {
+    const partly = d.open.valued < d.open.trades ? ` (${d.open.valued} of ${d.open.trades} priced)` : '';
+    lines.push(
+      `Open trades at today's prices: ${rupees(d.open.unrealised)} before exit costs${partly}` +
+        (d.open.oldestDays !== null && d.open.oldestDays > 0 ? `, oldest ${d.open.oldestDays} days` : ''),
+    );
+    // Only "since the start" covers every closed trade, so only there do the two add up.
+    if (d.period === 'OVERALL') {
+      lines.push(`<b>Closed and open together:</b> ${rupees(d.main.netPnl + d.open.unrealised)}`);
+    }
+  } else if (d.openTrades > 0) {
+    lines.push('Open trades could not be priced just now.');
+  }
   lines.push(
-    '',
-    `Open now: ${d.openTrades}${d.staleOpens > 0 ? ` (${d.staleOpens} open ${STALE_OPEN_DAYS}+ days)` : ''}`,
     `Cells: ${d.cells.proven} proven, ${d.cells.testing} testing, ${d.cells.paused} paused`,
   );
   return lines.join('\n');

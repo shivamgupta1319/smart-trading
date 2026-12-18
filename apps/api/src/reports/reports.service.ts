@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service';
 import { TelegramService } from '../telegram/telegram.service';
 import { toNum } from '../common/money';
@@ -7,6 +8,7 @@ import {
   dueDigests,
   formatDigest,
   istClock,
+  openBook,
   periodLabel,
   periodStart,
   STALE_OPEN_DAYS,
@@ -72,7 +74,10 @@ export class ReportsService implements OnModuleInit {
         where: { status: 'CLOSED', ...exitWindow },
         select: { strategyName: true, pnl: true, riskAmount: true, cellStatusAtEntry: true },
       }),
-      this.prisma.trade.findMany({ where: { status: 'OPEN' }, select: { entryTime: true } }),
+      this.prisma.trade.findMany({
+        where: { status: 'OPEN' },
+        select: { symbol: true, signalType: true, entryPrice: true, remainingQty: true, realizedPnl: true, entryTime: true },
+      }),
       this.prisma.activeConfiguration.findMany({
         where: from ? { statusChangedAt: { gte: from, lte: now } } : { statusChangedAt: { not: null } },
         include: { stock: true },
@@ -81,6 +86,7 @@ export class ReportsService implements OnModuleInit {
       this.prisma.activeConfiguration.groupBy({ by: ['status'], _count: { _all: true } }),
     ]);
 
+    const prices = await this.latestPrices([...new Set(open.map((t) => t.symbol))]);
     const count = (status: string) => cells.find((c) => c.status === status)?._count._all ?? 0;
     const staleBefore = now.getTime() - STALE_OPEN_DAYS * 86_400_000;
     return {
@@ -96,6 +102,18 @@ export class ReportsService implements OnModuleInit {
       ),
       openTrades: open.length,
       staleOpens: open.filter((t) => t.entryTime.getTime() <= staleBefore).length,
+      open: openBook(
+        open.map((t) => ({
+          symbol: t.symbol,
+          signalType: t.signalType,
+          entryPrice: toNum(t.entryPrice),
+          remainingQty: t.remainingQty,
+          realizedPnl: toNum(t.realizedPnl),
+          entryTime: t.entryTime,
+        })),
+        prices,
+        now,
+      ),
       statusChanges: changed.map((c) => ({
         symbol: c.stock.symbol,
         strategyName: c.strategyName,
@@ -104,6 +122,30 @@ export class ReportsService implements OnModuleInit {
       })),
       cells: { testing: count('TESTING'), proven: count('PROVEN'), paused: count('PAUSED') },
     };
+  }
+
+  /**
+   * Latest prices from the engine, to value the open trades. Never throws: a digest
+   * without the open result is better than no digest.
+   */
+  private async latestPrices(symbols: string[]): Promise<Record<string, number | null>> {
+    if (symbols.length === 0) return {};
+    try {
+      const res = await axios.post<Record<string, { price?: number } | number | null>>(
+        `${process.env.ENGINE_URL || 'http://localhost:8000'}/api/engine/live-prices`,
+        { symbols },
+        { timeout: 60_000, headers: process.env.API_KEY ? { 'x-api-key': process.env.API_KEY } : {} },
+      );
+      const out: Record<string, number | null> = {};
+      for (const [symbol, quote] of Object.entries(res.data ?? {})) {
+        const price = typeof quote === 'number' ? quote : quote?.price;
+        out[symbol] = typeof price === 'number' ? price : null;
+      }
+      return out;
+    } catch (e: unknown) {
+      this.logger.warn(`open trades not priced: ${e instanceof Error ? e.message : String(e)}`);
+      return {};
+    }
   }
 
   private async send(period: Period, now: Date) {

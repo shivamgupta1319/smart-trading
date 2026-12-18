@@ -4,6 +4,7 @@ import {
   dueDigests,
   formatDigest,
   istClock,
+  openBook,
   periodLabel,
   periodStart,
   startOfIstWeek,
@@ -111,5 +112,53 @@ describe('message', () => {
     const m = formatDigest({ ...base, ...buildBooks([]), statusChanges: [] });
     expect(m).toContain('No paper trades closed in this period.');
     expect(m).not.toContain('Main book');
+  });
+});
+
+describe('open trades', () => {
+  const now = new Date('2026-12-18T10:15:00Z');
+  const open = (symbol: string, signalType: string, entryPrice: number, remainingQty: number, daysAgo: number, realizedPnl = 0) => ({
+    symbol, signalType, entryPrice, remainingQty, realizedPnl, entryTime: new Date(now.getTime() - daysAgo * 86_400_000),
+  });
+
+  it('values longs and shorts at the latest price and adds booked partials', () => {
+    const book = openBook(
+      [open('AETHER', 'BUY', 1679, 1, 28), open('IFCI', 'SELL', 58, 100, 0, 50), open('NOQUOTE', 'BUY', 100, 5, 3)],
+      { AETHER: 2015.6, IFCI: 57, NOQUOTE: null },
+      now,
+    );
+    expect(book.trades).toBe(3);
+    expect(book.valued).toBe(2);
+    expect(book.unrealised).toBeCloseTo(336.6 + 100 + 50, 5);
+    expect(book.oldestDays).toBe(28);
+  });
+
+  it('gives no figure when nothing can be priced', () => {
+    expect(openBook([open('X', 'BUY', 100, 1, 2)], {}, now)).toMatchObject({ trades: 1, valued: 0, unrealised: null });
+    expect(openBook([], {}, now)).toEqual({ trades: 0, valued: 0, unrealised: null, oldestDays: null });
+  });
+
+  const data: DigestData = {
+    period: 'OVERALL',
+    label: 'Since the start',
+    ...buildBooks([t('MTF_Alignment', -200), t('MTF_Alignment', -200)]),
+    openTrades: 56,
+    staleOpens: 40,
+    open: { trades: 56, valued: 55, unrealised: 3670, oldestDays: 28 },
+    statusChanges: [],
+    cells: { testing: 363, proven: 0, paused: 0 },
+  };
+
+  it('shows the open result, and the two together only since the start', () => {
+    const m = formatDigest(data);
+    expect(m).toContain("Open trades at today's prices: +₹3,670 before exit costs (55 of 56 priced), oldest 28 days");
+    expect(m).toContain('<b>Closed and open together:</b> +₹3,270');
+    expect(formatDigest({ ...data, period: 'DAILY' })).not.toContain('Closed and open together');
+  });
+
+  it('says so when the open trades could not be priced', () => {
+    expect(formatDigest({ ...data, open: { trades: 56, valued: 0, unrealised: null, oldestDays: 28 } })).toContain(
+      'Open trades could not be priced just now.',
+    );
   });
 });
