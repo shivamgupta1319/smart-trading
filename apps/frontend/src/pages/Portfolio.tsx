@@ -48,6 +48,7 @@ interface Trade {
   trailingState: string;
   remainingQty: number | null;
   peakPrice: number | null;
+  cellStatusAtEntry?: string | null;
 }
 
 // Decision-grade edge metrics computed per (stock×strategy) and per strategy cell.
@@ -183,6 +184,34 @@ export function Portfolio() {
       setLoading(false);
     }
   }, [windowDays]);
+
+  // What the open trades are worth at the latest prices (main book only, before exit
+  // costs). Shown beside the closed result because swing losers close within days while
+  // winners stay open for weeks: the closed figure alone understates the book.
+  const openBook = (() => {
+    const open = trades.filter((t) => t.status === 'OPEN' && t.cellStatusAtEntry !== 'PAUSED');
+    let result = 0;
+    let priced = 0;
+    let oldest: number | null = null;
+    for (const t of open) {
+      const started = new Date(t.entryTime).getTime();
+      if (oldest === null || started < oldest) oldest = started;
+      const quote = livePrices[t.symbol] as unknown;
+      const price = typeof quote === 'number' ? quote : (quote as { price?: number } | null)?.price;
+      if (typeof price !== 'number' || !(price > 0)) continue;
+      const qty = t.remainingQty ?? t.quantity;
+      result += (t.signalType === 'BUY' ? price - t.entryPrice : t.entryPrice - price) * qty + (t.realizedPnl || 0);
+      priced += 1;
+    }
+    return {
+      count: open.length,
+      priced,
+      result: priced > 0 ? result : null,
+      oldestDays: oldest === null ? null : Math.floor((Date.now() - oldest) / 86_400_000),
+    };
+  })();
+  const signedRupees = (n: number) => `${n < 0 ? '−' : ''}₹${Math.abs(Math.round(n)).toLocaleString('en-IN')}`;
+  const tone = (n: number | null | undefined) => ((n ?? 0) > 0 ? 'up' : (n ?? 0) < 0 ? 'down' : 'flat');
 
   // The NIFTY comparison starts on the day of the first trade and is re-read with the stats.
   const firstTradeAt = stats?.firstTradeAt ?? null;
@@ -625,12 +654,38 @@ export function Portfolio() {
               </span>
             </div>
             <div className="sc-book">
+              <span className="sc-book-name">Open trades</span>
+              <span className={`sc-book-pnl mono ${tone(openBook.result)}`}>
+                {openBook.result === null ? '–' : signedRupees(openBook.result)}
+              </span>
+              <span className="sc-book-note">
+                {openBook.count === 0
+                  ? 'No trade is open.'
+                  : openBook.result === null
+                    ? `${openBook.count} open. Waiting for prices.`
+                    : `${openBook.count} open at the latest prices, before exit costs${openBook.priced < openBook.count ? ` (${openBook.priced} priced)` : ''}. The oldest has been open ${openBook.oldestDays} ${openBook.oldestDays === 1 ? 'day' : 'days'}.`}
+              </span>
+            </div>
+            {!windowDays && (
+              <div className="sc-book">
+                <span className="sc-book-name">Closed and open together</span>
+                <span className={`sc-book-pnl mono ${openBook.result === null ? 'flat' : tone(stats.netPnl + openBook.result)}`}>
+                  {openBook.result === null ? '–' : signedRupees(stats.netPnl + openBook.result)}
+                </span>
+                <span className="sc-book-note">
+                  The fairest single figure. Losing swing trades close within days and winning ones stay open for weeks, so closed trades alone look worse than the book is.
+                </span>
+              </div>
+            )}
+            <div className="sc-book">
               <span className="sc-book-name">Test book</span>
               <span className={`sc-book-pnl mono ${(stats.testBook?.netPnl ?? 0) > 0 ? 'up' : (stats.testBook?.netPnl ?? 0) < 0 ? 'down' : 'flat'}`}>
                 {(stats.testBook?.netPnl ?? 0) < 0 ? '−' : ''}₹{Math.abs(Math.round(stats.testBook?.netPnl ?? 0)).toLocaleString('en-IN')}
               </span>
               <span className="sc-book-note">
-                {stats.testBook?.trades ?? 0} trades taken while a cell was paused. Kept apart from the main book.
+                {(stats.testBook?.trades ?? 0) === 0
+                  ? 'Empty. It only collects trades taken while a pair is paused, and none has been taken so far. A pair with the status "Testing" trades in the main book.'
+                  : `${stats.testBook?.trades} trades taken while a pair was paused. Kept apart from the main book.`}
               </span>
             </div>
             <div className="sc-book">
@@ -1192,6 +1247,14 @@ export function Portfolio() {
                         <span style={{ fontSize: '0.65rem' }}>
                           {new Date(t.entryTime).toLocaleDateString('en-IN', { day: '2-digit', month: 'short' })}
                         </span>
+                        {t.status === 'OPEN' && (() => {
+                          const days = Math.floor((Date.now() - new Date(t.entryTime).getTime()) / 86_400_000);
+                          return days >= 1 ? (
+                            <span style={{ display: 'block', fontSize: '0.65rem', whiteSpace: 'nowrap' }}>
+                              open {days} {days === 1 ? 'day' : 'days'}
+                            </span>
+                          ) : null;
+                        })()}
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
