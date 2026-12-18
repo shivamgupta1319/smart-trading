@@ -248,8 +248,28 @@ page (Indian and global).
 - [x] A swing target is the planned multiple (3R, 4R, 5R) of the price actually paid. It was
   measured from the signal candle's close, which made live targets anything from 2R to 10R.
   Backtest and live use the same rule (`TARGET_FROM_ENTRY`, on)
-- [ ] Profit protection and the time limit for flat trades: build switched off, measure, decide
-- [ ] Pause the intraday pairs; show closed, open and combined results on the Portfolio and
-  in the daily message
-- [ ] Indexes page and India VIX on every trade
+- [x] Profit protection (stop to entry once ahead) and an exit for trades that go nowhere:
+  built, switched off, and measured in nine backtest runs. No version beats leaving the exits
+  alone, so both stay off. Table and reading in `docs/strategies.md`, "Swing exit rules
+  tested, 2026-12-18"
+- [x] Portfolio and the Telegram summaries show the open trades' result and closed and open
+  together; each open trade shows its days open; the Test book says why it is empty
+- [x] Indexes page (39 rows: India, sectors, United States, Europe, Asia, oil, gold, rupee,
+  rates) and India VIX stored on every new trade (`Trade.vixAtEntry`, migration
+  `20261218100000_trade_vix_at_entry`)
+- [ ] Deploy the above to work-pc (apply the migration first), then re-run the roster rule:
+  the target change moves every swing backtest a little
+- [ ] Pause the five intraday pairs (owner's decision; done on the live system after deploy)
 - [ ] Review report, about mid February 2027
+
+Found on the way, not fixed:
+
+- The "with or against the market" label is empty on every trade. It needs at least eight
+  stocks on 15-minute or 5-minute candles in a scan and only five intraday pairs are on the
+  roster, so the day's direction is never worked out.
+- Sizes are small by design: a swing trade risks ₹200 and holds ₹1,400 to ₹4,900, and 21 of
+  the 56 open trades are one share. The paper book measures; it cannot earn. Money follows
+  only pairs that reach Proven.
+- A later idea from the owner: an AI agent that supervises the rule system (reviews, pauses,
+  vetoes on news) with its own paper book, and real money only after it proves itself. Not
+  designed yet.
