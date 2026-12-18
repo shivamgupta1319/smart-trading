@@ -1,0 +1,10 @@
+run,rule,trades,avg_r,net_rupees,median_max_drawdown_pct
+a_old_target,Target from the signal close (the old rule),55842,0.126,1337674,5.7
+b_new_target,Target from the entry price (live now),55334,0.141,1481802,5.7
+c_breakeven,Stop to entry at +1.5R,57343,0.107,1156928,5.5
+f_be25,Stop to entry at +2.5R,55595,0.135,1423297,5.7
+g_be35,Stop to entry at +3.5R,55365,0.141,1477789,5.7
+d_stale,Close if below +0.5R after 15/25/40 days,64806,0.064,820533,5.5
+h_stale_loss,Close if still at a loss after 20/30/45 days,59096,0.112,1274926,5.6
+i_stale_long,Close if still at a loss after 40/60/90 days,56146,0.135,1445525,5.7
+e_both,Stop to entry at +1.5R and the 15/25/40 day rule,65931,0.049,644402,5.4

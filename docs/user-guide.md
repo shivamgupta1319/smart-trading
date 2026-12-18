@@ -117,13 +117,25 @@ strategies and an AI research note.
 monitored cell with its latest backtest, where a cell can be re-tested or removed.
 
 **Portfolio.** Totals after costs, split into main book and test book, with a line
-showing what simply holding NIFTY did over the same days. Below it: the best cells, risk
+showing what simply holding NIFTY did over the same days. Next to the closed result it
+shows what the open trades are worth at the latest prices, and the two together: swing
+losers close within days and winners stay open for weeks, so the closed figure alone looks
+worse than the book is. The test book is empty until a pair is paused; a pair with the
+status "Testing" trades in the main book. Each open trade shows how many days it has been
+open. A swing trade has no time limit: it ends at its stop or its target. Below it: the best cells, risk
 in use, and the journal of every trade. If a stop has been moved, the planned stop is
 shown under it.
 
 **Scorecard.** The most important screen. One row per cell: status and the reason, the
 live record, and the live result next to what the backtest promised. A stock with a
 price-data problem is marked. The real-money line and switch are here too.
+
+**Indexes.** The Indian indexes and sectors, the main markets of the United States,
+Europe and Asia, and oil, gold, the rupee and the US 10-year yield. Each row gives the last
+value, the change over a day, a week, a month and a year, and how far it is below its
+one-year high. India VIX is here with a plain reading (below 13 calm, 13 to 20 normal,
+above 20 nervous). The app records India VIX on every new trade so its effect can be
+measured later; it does not block any trade.
 
 **News** and **Sectors.** Market news and sector write-ups from the AI router. They are
 reading material; no trade depends on them.
@@ -159,7 +171,8 @@ The bot sends:
 - on **Fridays**, the week at 15:50 and everything since the start at 15:55.
 
 Summaries are after costs, show the main book and the test book separately, and list the
-cells that changed status. Messages can be switched off with `TELEGRAM_ENABLED=false` in
+cells that changed status. They also give what the open trades are worth at today's prices,
+and the Friday "since the start" message adds closed and open together. Messages can be switched off with `TELEGRAM_ENABLED=false` in
 the settings file on work-pc (see the deployment runbook).
 
 ## 8. Real money

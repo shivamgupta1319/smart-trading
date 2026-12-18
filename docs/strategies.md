@@ -140,8 +140,10 @@ three-quarters and trail the stop, exit the rest on a reversal or at 15:15.
 
 ## Swing (daily candles, buy only, held for days to weeks)
 
-Target is 3R (short swing), 4R (mid swing) or 5R (long positional) from the signal candle's
-close, with an ATR trailing stop. No strategy checks the overall market before buying yet;
+Target is 3R (short swing), 4R (mid swing) or 5R (long positional) from the price the trade
+is entered at (since 2026-12-18; before that it was measured from the signal candle's close,
+which made live targets anything from 2R to 10R), with an ATR trailing stop. A swing trade has
+no time limit: it ends at its stop or its target. See "Swing exit rules tested, 2026-12-18". No strategy checks the overall market before buying yet;
 that is Phase 4.
 
 | Strategy | Hold | Trades when | Backtest avg R | First half / second half | Live | Status |
@@ -163,6 +165,42 @@ that is Phase 4.
 | DMA20_Pullback | Short | Pullback to the 20-day average in an uptrend | −0.02 | +0.10 / −0.14 | the first app 3 trades; the second app 1 trade | Testing |
 | BB_Squeeze | Mid | Close above the upper band coming out of a squeeze | −0.10 | +0.02 / −0.19 | the second app 1 trade | Testing (fixed) |
 | Episodic_Pivot | Mid | Breaks above the range formed after a 5% gap up | −0.26 | −0.46 / −0.17 | the second app 1 trade | Testing |
+
+## Swing exit rules tested, 2026-12-18
+
+The audit of the live book found swing losers closing within days (about −1.15R each) while
+winners stayed open for weeks, and six open trades that had been above +1.5R with the stop
+still at its first level. Two rules were built to answer that, switched off, and measured
+before any decision: every swing strategy on 471 stocks, about 55,000 trades, after costs,
+run inside the live engine container. The figures are in
+`docs/agent-reports/data/2026-12-18-swing-exit-rules.csv`.
+
+| Rule | Trades | Average per trade | Net (₹ lakh) | Typical worst fall |
+|---|---|---|---|---|
+| Target from the signal close (the old rule) | 55,842 | +0.126R | 13.4 | 5.7% |
+| **Target from the entry price (live now)** | 55,334 | **+0.141R** | 14.8 | 5.7% |
+| Stop to entry once +1.5R ahead | 57,343 | +0.107R | 11.6 | 5.5% |
+| Stop to entry once +2.5R ahead | 55,595 | +0.135R | 14.2 | 5.7% |
+| Stop to entry once +3.5R ahead | 55,365 | +0.141R | 14.8 | 5.7% |
+| Close if below +0.5R after 15 / 25 / 40 days | 64,806 | +0.064R | 8.2 | 5.5% |
+| Close if still at a loss after 20 / 30 / 45 days | 59,096 | +0.112R | 12.7 | 5.6% |
+| Close if still at a loss after 40 / 60 / 90 days | 56,146 | +0.135R | 14.5 | 5.7% |
+| Stop to entry at +1.5R and the 15 / 25 / 40 day rule | 65,931 | +0.049R | 6.4 | 5.4% |
+
+What it says:
+
+- Measuring the target from the entry price is a small gain and is live.
+- Moving the stop to the entry does not help at any level. At +1.5R it costs a quarter of the
+  result: a trade that is ahead often dips back to its entry before it runs, and the rule
+  sells it there. The worst fall barely changes.
+- A time limit costs more the shorter it is. The 15 / 25 / 40 day rule halves the result,
+  the same finding as the blind time limit of July 2026. Only the longest one (still at a
+  loss after 40 / 60 / 90 days) is nearly free, at 0.006R a trade.
+- Both rules therefore stay off (`SWING_BREAKEVEN_AT_R=0`, `STALE_EXIT_BARS_*=0`). If a limit
+  on holding time is wanted for its own sake, the 40 / 60 / 90 rule is the cheap one.
+
+The same caution as everywhere on this page applies: the stock list is today's index
+members, so every row is flattered alike; the comparison between rows is what counts.
 
 ## Tried and rejected
 
