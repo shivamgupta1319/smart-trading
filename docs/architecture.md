@@ -88,6 +88,8 @@ GET        /api/reports/digest-preview   # what the Telegram digest would say
 GET        /api/agent/reviews            # the agent's weekly reviews with their proposals
 POST       /api/agent/reviews/run        # start a review now (answers at once; poll the list)
 POST       /api/agent/proposals/:id/decision   # the owner's answer: ACCEPTED or REFUSED
+GET        /api/agent/decisions          # the agent's verdicts on new entries, with how each trade ended
+GET        /api/agent/book               # plain book, agent's book, result-rule book, random comparison, gates
 ```
 
 ## Nx Workspace Layout
