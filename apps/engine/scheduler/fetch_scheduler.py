@@ -86,6 +86,17 @@ def run_luck_check():
         print(f"   luck check failed: {e}")
 
 
+def run_result_dates():
+    """After the daily fetch: refresh when each company on the roster announces results."""
+    try:
+        import result_dates
+        s = result_dates.refresh()
+        print(f"   📅 Result dates: {s['stocks']} stocks, NSE answered for {s['nseAnswered']}, "
+              f"{s['withFutureDate']} have a date ahead ({s['estimates']} of them Yahoo estimates)")
+    except Exception as e:
+        print(f"   result dates failed: {e}")
+
+
 def main():
     print("🗓️  Fetch scheduler started")
     print(f"   Daily run at {RUN_HOUR:02d}:{RUN_MINUTE:02d} IST (Mon–Fri); timeframes {TIMEFRAMES}")
@@ -98,6 +109,7 @@ def main():
             run_fetch("startup backfill")
         except Exception as e:
             print(f"   startup fetch failed: {e}")
+        run_result_dates()
         # Only count the backfill as "today's run" if it happened at/after the
         # scheduled time. If it ran earlier, leave last_run_date=None so the
         # post-close scheduled run still fires today and captures complete bars.
@@ -115,6 +127,7 @@ def main():
             except Exception as e:
                 print(f"   scheduled fetch failed: {e}")
             run_luck_check()
+            run_result_dates()
             last_run_date = now.date()
         time.sleep(CHECK_INTERVAL)
 
