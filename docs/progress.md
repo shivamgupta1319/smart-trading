@@ -257,9 +257,18 @@ page (Indian and global).
 - [x] Indexes page (39 rows: India, sectors, United States, Europe, Asia, oil, gold, rupee,
   rates) and India VIX stored on every new trade (`Trade.vixAtEntry`, migration
   `20261218100000_trade_vix_at_entry`)
-- [ ] Deploy the above to work-pc (apply the migration first), then re-run the roster rule:
-  the target change moves every swing backtest a little
-- [ ] Pause the five intraday pairs (owner's decision; done on the live system after deploy)
+- [x] Deployed to work-pc on 2026-12-20 (a Sunday): backup
+  `~/backups/smart_trading-pre-deploy-20261220.sql.gz`, previous images tagged
+  `pre-20261218`, migration applied, engine `2026.12.18-entry-target`
+- [x] The five intraday pairs are paused (2026-12-20): IFCI CPR_Breakout, COFORGE Inside_Bar,
+  ATGL and ZEEL VWAP_MACD_RSI, KALYANKJIL RVOL_ORB. There is no pause button, so the status
+  was set in the database. They keep trading into the test book and resume by the usual
+  rule (20 new trades averaging above +0.05R)
+- [ ] Re-run the roster rule (Auto-select on the Backtesting page): the target change moves
+  every swing backtest a little, so a few pairs may enter or leave the roster
+- [ ] Monday 21 December, first session on the new version: check that the stored best
+  price of open swing trades has caught up, that a new trade's target is its planned
+  multiple, and that `vixAtEntry` is filled
 - [ ] Review report, about mid February 2027
 
 Found on the way, not fixed:
