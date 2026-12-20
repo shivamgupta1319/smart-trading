@@ -316,9 +316,14 @@ book ahead.
   the Agent page (PR #69). It is on the Agent page, not the Portfolio
 - [x] Real money for swing trades (PR #70): delivery orders with a Forever order as the
   overnight stop, behind `DHAN_SWING_ENABLED` (off). Tested with a stand-in broker only
-- [ ] Merge and deploy PRs #67 to #70 (four migrations dated 2026-12-20, by psql)
-- [ ] After the deploy: NSE answers from work-pc (scheduler log line "Result dates");
-  a real verdict on a real entry; the record section with real trades
+- [x] PRs #67 to #71 merged and deployed to work-pc on 2026-12-20 (backup
+  `~/backups/smart_trading-pre-agent2-20261220.sql.gz`, previous images tagged
+  `pre-agent2-20261220`, three migrations applied by psql, compose file copied; the old one
+  is `docker-compose.yml.pre-20261220c`)
+- [x] NSE answers from work-pc: the first refresh read all 205 roster stocks. Only one had
+  an announced date ahead; 107 more have a Yahoo estimate
+- [ ] Not yet seen: a real verdict on a real entry, and the record section with real
+  trades (first session after the deploy: Monday 21 December 2026)
 - [ ] Before any real swing trade: DDPI on the Dhan account, then the sandbox checks listed
   in [real-money-trading.md](real-money-trading.md#swing-trades-delivery)
 - [ ] Not built: a check BEFORE the order. The verdict comes after the entry, which is
