@@ -358,6 +358,13 @@ export function Navbar() {
           Scorecard
         </NavLink>
         <NavLink
+          to="/agent"
+          className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
+        >
+          <span className="nav-icon" aria-hidden="true">🧭</span>
+          Agent
+        </NavLink>
+        <NavLink
           to="/news"
           className={({ isActive }) => `nav-link ${isActive ? "active" : ""}`}
         >
