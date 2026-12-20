@@ -2063,3 +2063,234 @@ section[aria-labelledby="sm-title"] .sc-status {
     grid-column: 3;
   }
 }
+
+/* ===== AGENT (the supervisor's weekly review) =====
+   A page to read, then answer: one column at a reading width, the latest review open,
+   earlier ones folded. */
+.ag-page {
+  --ag-measure: 46rem;
+}
+
+.ag-page .page-subtitle {
+  max-width: var(--ag-measure);
+}
+
+.ag-page .page-header,
+.ag-page .sc-live-region,
+.ag-page .sc-error,
+.ag-page .empty-state,
+.ag-review,
+.ag-earlier,
+.ag-skeleton {
+  max-width: var(--ag-measure);
+}
+
+/* The shared empty-state note is too faint to read as a sentence here. */
+.ag-page .empty-subtitle {
+  color: var(--text-secondary);
+}
+
+.ag-skeleton {
+  display: grid;
+  gap: 0.9rem;
+}
+
+.ag-skeleton .skeleton-loader {
+  display: block;
+  height: 1rem;
+  border-radius: var(--radius-sm);
+}
+
+.ag-week,
+.ag-h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+.ag-meta {
+  margin-top: 0.15rem;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ag-summary {
+  margin-top: 1.25rem;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.ag-summary p + p {
+  margin-top: 0.9rem;
+}
+
+.ag-h3 {
+  margin-top: 2rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.ag-none {
+  margin-top: 0.5rem;
+  color: var(--text-secondary);
+}
+
+.ag-proposals {
+  list-style: none;
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.ag-proposal {
+  padding: 0.6rem 0 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.ag-proposal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.ag-pair {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.ag-pair:hover {
+  color: var(--cyan);
+}
+
+.ag-pair:focus-visible,
+.ag-page summary:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+.ag-reason {
+  margin-top: 0.15rem;
+  line-height: 1.6;
+}
+
+.ag-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.85rem;
+}
+
+.ag-actions .btn {
+  min-height: 44px;
+}
+
+.ag-confirm {
+  margin-top: 0.85rem;
+  padding: 0.85rem 1rem;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-md);
+}
+
+.ag-decided {
+  margin-top: 0.6rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.ag-decided.accepted {
+  color: var(--green);
+}
+
+.ag-writing {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  color: var(--text-secondary);
+}
+
+.ag-writing .spinner {
+  flex: none;
+  margin-top: 0.3rem;
+}
+
+.ag-notwritten {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-top: 1.25rem;
+}
+
+.ag-notwritten .btn {
+  min-height: 44px;
+}
+
+.ag-refused {
+  margin-top: 1.25rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}
+
+.ag-refused summary,
+.ag-old summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+
+.ag-refused ul {
+  margin: 0.25rem 0 0 1.25rem;
+}
+
+.ag-earlier {
+  margin-top: 3rem;
+}
+
+.ag-old {
+  border-bottom: 1px solid var(--border);
+}
+
+.ag-old:first-of-type {
+  margin-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.ag-old summary {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding: 0.35rem 0;
+}
+
+.ag-old-week {
+  font-weight: 500;
+}
+
+.ag-old-note {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.ag-old[open] {
+  padding-bottom: 1.25rem;
+}
+
+@media (max-width: 768px) {
+  .ag-page .sc-header .btn {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ag-writing .spinner {
+    animation: none;
+  }
+}
