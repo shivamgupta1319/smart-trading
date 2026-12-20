@@ -202,11 +202,52 @@ model Trade {
 // One row per Telegram digest already sent, so a restart never sends a second copy.
 model SentDigest {
   id        Int      @id @default(autoincrement())
-  period    String   // "DAILY" | "WEEKLY" | "OVERALL"
+  period    String   // "DAILY" | "WEEKLY" | "OVERALL" | "AGENT_REVIEW" (the agent's Friday review)
   periodKey String   // IST date: the day (DAILY, OVERALL) or that week's Monday (WEEKLY)
   sentAt    DateTime @default(now())
 
   @@unique([period, periodKey])
+}
+
+// One weekly review by the supervisor agent (docs/decisions/0001-ai-supervisor-agent.md).
+// The agent can only write and propose; nothing here changes a trade or a pair until the
+// owner accepts a proposal.
+model AgentReview {
+  id            Int      @id @default(autoincrement())
+  createdAt     DateTime @default(now())
+  weekKey       String // IST date of the Monday of the week reviewed
+  trigger       String // "SCHEDULED" (Friday) | "MANUAL" (the owner asked for one)
+  status        String   @default("WRITING") // "WRITING" | "WRITTEN" | "NOT_WRITTEN"
+  summary       String? // the review, plain text
+  failure       String? // why there is no review, in plain words (NOT_WRITTEN)
+  model         String? // the model that answered, as the AI router reports it
+  promptVersion String? // version of the agent's instructions (apps/engine/agent_review.py)
+  facts         Json? // exactly what the agent was given
+  dropped       Json? // proposals the code refused, each with the reason
+
+  proposals AgentProposal[]
+
+  @@index([createdAt])
+}
+
+// One proposal from a review. configId is the pair (ActiveConfiguration) without a foreign
+// key, so the record survives the pair leaving the roster; symbol and strategy are copied.
+model AgentProposal {
+  id           Int       @id @default(autoincrement())
+  reviewId     Int
+  configId     Int
+  symbol       String
+  strategyName String
+  kind         String // "PAUSE" | "NOMINATE" (for real money; the owner still switches it on)
+  reason       String
+  decision     String? // the owner's: "ACCEPTED" | "REFUSED"; null = not decided
+  decidedAt    DateTime?
+  createdAt    DateTime  @default(now())
+
+  review AgentReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+
+  @@index([reviewId])
+  @@index([configId])
 }
 
 // The market-condition rule table (apps/engine/switch_rules.py): how a strategy's backtest

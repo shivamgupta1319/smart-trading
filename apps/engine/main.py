@@ -14,6 +14,7 @@ from routers.regime import router as regime_router
 from routers.luck_check import router as luck_check_router
 from routers.indexes import router as indexes_router
 from routers.analysis import router as analysis_router
+from routers.agent import router as agent_router
 
 load_dotenv()
 
@@ -77,6 +78,11 @@ app.include_router(
 # Analysis hits paid LLMs — also rate-limited per IP.
 app.include_router(
     analysis_router, prefix="/api/engine/analysis", tags=["analysis"],
+    dependencies=[Depends(require_api_key), Depends(llm_rate_limiter)],
+)
+# The supervisor agent also goes through the AI router: same key and rate limit.
+app.include_router(
+    agent_router, prefix="/api/engine/agent", tags=["agent"],
     dependencies=[Depends(require_api_key), Depends(llm_rate_limiter)],
 )
 

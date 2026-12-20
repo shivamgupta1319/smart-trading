@@ -16,6 +16,7 @@ import { TelegramModule } from '../telegram/telegram.module';
 import { AdminModule } from '../admin/admin.module';
 import { ReportsModule } from '../reports/reports.module';
 import { DhanModule } from '../dhan/dhan.module';
+import { AgentModule } from '../agent/agent.module';
 
 @Module({
   imports: [
@@ -31,6 +32,7 @@ import { DhanModule } from '../dhan/dhan.module';
     AdminModule,
     ReportsModule,
     DhanModule,
+    AgentModule,
   ],
   controllers: [AuthController],
   providers: [
