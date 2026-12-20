@@ -128,7 +128,7 @@ export class ReportsService implements OnModuleInit {
    * Latest prices from the engine, to value the open trades. Never throws: a digest
    * without the open result is better than no digest.
    */
-  private async latestPrices(symbols: string[]): Promise<Record<string, number | null>> {
+  async latestPrices(symbols: string[]): Promise<Record<string, number | null>> {
     if (symbols.length === 0) return {};
     try {
       const res = await axios.post<Record<string, { price?: number } | number | null>>(

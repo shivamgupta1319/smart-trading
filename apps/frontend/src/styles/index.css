@@ -2283,6 +2283,203 @@ section[aria-labelledby="sm-title"] .sc-status {
   padding-bottom: 1.25rem;
 }
 
+/* The record: three books side by side, what was left out, and the gates. */
+.ag-record .ag-skeleton {
+  margin-top: 1rem;
+}
+
+.ag-books {
+  width: 100%;
+  margin-top: 1rem;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.ag-books th,
+.ag-books td {
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  text-align: right;
+  vertical-align: top;
+}
+
+.ag-books thead th {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+.ag-books th:first-child {
+  padding-left: 0;
+  text-align: left;
+}
+
+.ag-books td:last-child {
+  padding-right: 0;
+  font-weight: 600;
+}
+
+.ag-books tbody th {
+  font-weight: 600;
+}
+
+.ag-book-note {
+  display: block;
+  font-size: 0.8rem;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+
+.ag-dash {
+  color: var(--text-secondary);
+}
+
+.ag-books + .ag-meta {
+  margin-top: 0.6rem;
+}
+
+.ag-out,
+.ag-gates {
+  margin-top: 0.5rem;
+  list-style: none;
+}
+
+.ag-out li {
+  padding: 0.5rem 0;
+  line-height: 1.6;
+}
+
+.ag-out li + li,
+.ag-gates li + li {
+  border-top: 1px solid var(--border);
+}
+
+.ag-out-label {
+  font-weight: 600;
+}
+
+.ag-out + .ag-meta,
+.ag-gates + .ag-meta {
+  margin-top: 0.6rem;
+  line-height: 1.6;
+}
+
+.ag-gates li {
+  display: grid;
+  grid-template-columns: 4.5rem 1fr;
+  gap: 0 0.75rem;
+  padding: 0.55rem 0;
+}
+
+.ag-gate-state {
+  grid-row: span 2;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ag-gates li.met .ag-gate-state {
+  color: var(--green);
+}
+
+.ag-gate-now {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.ag-verdicts {
+  margin-top: 1.5rem;
+}
+
+.ag-verdicts ul {
+  margin: 0;
+  list-style: none;
+}
+
+.ag-verdicts li {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.ag-verdict-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.ag-verdict {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ag-verdict.veto {
+  color: var(--yellow);
+}
+
+.ag-verdict.allow {
+  color: var(--green);
+}
+
+.ag-verdict-reason {
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.ag-verdict-end {
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+/* On a phone each book becomes a block: its name, then the four figures in two columns. */
+@media (max-width: 560px) {
+  .ag-books thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .ag-books,
+  .ag-books tbody {
+    display: block;
+  }
+
+  .ag-books tbody tr {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.5rem 1rem;
+    padding: 0.8rem 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .ag-books tbody th {
+    grid-column: 1 / -1;
+  }
+
+  .ag-books tbody th,
+  .ag-books tbody td {
+    padding: 0;
+    border: 0;
+    text-align: left;
+  }
+
+  .ag-books tbody td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+  }
+}
+
 @media (max-width: 768px) {
   .ag-page .sc-header .btn {
     min-height: 44px;

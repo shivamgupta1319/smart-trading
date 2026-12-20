@@ -8,6 +8,7 @@ import { TelegramService } from '../telegram/telegram.service';
 import { istClock, periodLabel, startOfIstWeek, summariseBook } from '../reports/digest';
 import { lifecycleRules } from '../common/lifecycle';
 import { toNum } from '../common/money';
+import { buildAgentBook, type BookTrade } from './agent-book';
 import {
   checkProposals,
   formatReviewMessage,
@@ -336,6 +337,50 @@ export class AgentService implements OnModuleInit {
         r: t && t.status === 'CLOSED' && risk > 0 ? toNum(t.pnl) / risk : null,
       };
     });
+  }
+
+  /**
+   * The agent's book beside the plain book and the result-rule book, with the gates of
+   * ADR 0001. Counts trades opened since the agent's first stamp that belong to the main
+   * book, plus those on pairs the agent proposed to pause (which may sit in the test book
+   * because the owner accepted the pause).
+   */
+  async book(now: Date = new Date()) {
+    const first = await this.prisma.agentDecision.findFirst({ orderBy: { tradeOpenedAt: 'asc' }, select: { tradeOpenedAt: true } });
+    const since = first?.tradeOpenedAt ?? null;
+    if (!since) return buildAgentBook([], { allow: 0, veto: 0, noOpinion: 0 }, null, now);
+    const rows = await this.prisma.trade.findMany({
+      where: {
+        entryTime: { gte: since },
+        OR: [{ cellStatusAtEntry: null }, { cellStatusAtEntry: { not: 'PAUSED' } }, { agentPaused: true }],
+      },
+      select: {
+        id: true, symbol: true, signalType: true, status: true, pnl: true, riskAmount: true, entryPrice: true,
+        remainingQty: true, quantity: true, realizedPnl: true, agentApproved: true, agentPaused: true, nearResults: true,
+      },
+    });
+    const open = rows.filter((t) => t.status !== 'CLOSED');
+    const [prices, verdicts] = await Promise.all([
+      this.reports.latestPrices([...new Set(open.map((t) => t.symbol))]),
+      this.prisma.agentDecision.groupBy({ by: ['verdict'], where: { tradeId: { in: rows.map((t) => t.id) } }, _count: { _all: true } }),
+    ]);
+    const trades: BookTrade[] = rows.map((t) => {
+      const closed = t.status === 'CLOSED';
+      const price = prices[t.symbol];
+      const entry = toNum(t.entryPrice);
+      const move = typeof price === 'number' && price > 0 ? (t.signalType === 'SELL' ? entry - price : price - entry) : null;
+      return {
+        id: t.id,
+        closed,
+        result: closed ? toNum(t.pnl) : move === null ? null : move * (t.remainingQty ?? t.quantity) + toNum(t.realizedPnl),
+        riskAmount: toNum(t.riskAmount),
+        agentApproved: t.agentApproved,
+        agentPaused: t.agentPaused,
+        nearResults: t.nearResults,
+      };
+    });
+    const count = (v: string) => verdicts.find((r) => r.verdict === v)?._count._all ?? 0;
+    return buildAgentBook(trades, { allow: count('ALLOW'), veto: count('VETO'), noOpinion: count('NO_OPINION') }, since, now);
   }
 
   /** The Telegram message for a Friday review. Never throws: the review is stored either way. */

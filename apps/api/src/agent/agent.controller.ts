@@ -27,6 +27,12 @@ export class AgentController {
     return this.agent.decisions(n);
   }
 
+  /** The agent's book beside the plain book, and where it stands against the gates. */
+  @Get('book')
+  book() {
+    return this.agent.book();
+  }
+
   /** Start a review now. Answers at once; read `GET reviews` for the result. */
   @Post('reviews/run')
   run() {
