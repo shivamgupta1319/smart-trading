@@ -189,6 +189,14 @@ model Trade {
   // false = its strategy is switched off in that regime; true = on; null = no evidence or
   // no regime. Nothing is blocked by it: it only decides which book the trade counts in.
   switchApproved         Boolean?
+  // The supervisor agent's verdict on this entry, from the news (AgentDecision): false =
+  // it would have skipped the trade; true = it allowed it; null = no opinion. Nothing is
+  // blocked: it only decides whether the trade counts in the agent's book.
+  agentApproved          Boolean?
+  // True when the agent had proposed, in a weekly review of the last eight weeks, that
+  // this pair be paused, whatever the owner answered. Such trades are left out of the
+  // agent's book.
+  agentPaused            Boolean   @default(false)
   createdAt     DateTime  @default(now())
 
   signal        LiveSignal @relation(fields: [signalId], references: [id], onDelete: Cascade)
@@ -228,6 +236,28 @@ model AgentReview {
   proposals AgentProposal[]
 
   @@index([createdAt])
+}
+
+// The agent's verdict on one new entry, written within minutes of the entry and never
+// changed. One row per trade: ALLOW, VETO or NO_OPINION (nothing to read, no answer from
+// the AI, or not checked in time). `inputs` is exactly what the agent was shown.
+model AgentDecision {
+  id            Int      @id @default(autoincrement())
+  tradeId       Int      @unique
+  signalId      Int
+  symbol        String
+  strategyName  String
+  verdict       String   // "ALLOW" | "VETO" | "NO_OPINION"
+  category      String?  // for a veto: RESULTS | COMPANY_EVENT | REGULATORY | MARKET_EVENT
+  reason        String
+  model         String?
+  promptVersion String?
+  inputs        Json?
+  tradeOpenedAt DateTime
+  decidedAt     DateTime @default(now())
+
+  @@index([decidedAt])
+  @@index([verdict])
 }
 
 // One proposal from a review. configId is the pair (ActiveConfiguration) without a foreign

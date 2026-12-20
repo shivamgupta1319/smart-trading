@@ -4,6 +4,7 @@ import { PrismaService } from "../prisma/prisma.service";
 import { CreateSignalDto } from "./dto/create-signal.dto";
 import { LifecycleService } from "../configs/lifecycle.service";
 import { DhanService } from "../dhan/dhan.service";
+import { AGENT_PAUSE_STANDS_DAYS } from "../agent/agent-entry";
 import {
   BASE_CELL_CAPITAL,
   MIN_CELL_CAPITAL,
@@ -146,8 +147,21 @@ export class SignalsService {
         // PAUSED belongs to the test book, not the main one.
         const cell = await tx.activeConfiguration.findUnique({
           where: { stockId_strategyName: { stockId: dto.stockId, strategyName: dto.strategyName } },
-          select: { status: true },
+          select: { id: true, status: true },
         });
+
+        // Did the supervisor agent propose, in a recent weekly review, that this pair be
+        // paused? Whatever the owner answered, such a trade is left out of the agent's book.
+        const agentPause = cell
+          ? await tx.agentProposal.findFirst({
+              where: {
+                configId: cell.id,
+                kind: "PAUSE",
+                createdAt: { gte: new Date(Date.now() - AGENT_PAUSE_STANDS_DAYS * 86_400_000) },
+              },
+              select: { id: true },
+            })
+          : null;
 
         // What the market-condition rule table says for this strategy in today's regime.
         // It decides which book the trade is counted in; it never blocks the trade.
@@ -198,6 +212,7 @@ export class SignalsService {
             vixAtEntry: dto.indiaVix ?? null,
             alignedWithMarket: dto.alignedWithMarket ?? null,
             switchApproved: switchRule?.approved ?? null,
+            agentPaused: agentPause !== null,
           },
         });
         return sig;
