@@ -343,10 +343,11 @@ model DhanPosition {
   side          String   // "BUY" | "SELL" (entry side)
   qty           Int
   simEntryPrice Float
+  product       String   @default("INTRADAY") // "INTRADAY" (MIS) | "CNC" (delivery, held overnight)
   orderId       String?  // Dhan entry order id (null = logged only, nothing at the broker)
   fillPrice     Float?   // real entry fill price
   stopPrice     Float?   // original stop the resting broker stop is pegged to
-  slOrderId     String?  // resting STOP_LOSS (limit) order id
+  slOrderId     String?  // resting stop: a STOP_LOSS order id (INTRADAY) or a Forever order id (CNC)
   status        String   @default("OPEN") // "OPEN" | "CLOSED"
   exitOrderId   String?
   exitFillPrice Float?
@@ -376,5 +377,6 @@ model DhanToken {
   id        Int      @id @default(1)
   token     String
   expiresAt DateTime
+  ddpi      Boolean? // from the login answer: may the account sell delivery shares without a T-PIN?
   updatedAt DateTime @updatedAt
 }

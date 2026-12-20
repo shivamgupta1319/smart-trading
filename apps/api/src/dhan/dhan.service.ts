@@ -24,11 +24,26 @@ import { BASE_CELL_CAPITAL, LEVERAGE_INTRADAY, RISK_PER_TRADE_PCT } from '../com
  *    exit path and the end-of-day sweep stay active while any such position exists.
  *
  * The adapter computes its OWN order quantity; it is deliberately DECOUPLED from the paper
- * Trade.quantity, so the paper track record is untouched. Intraday (MIS) only.
+ * Trade.quantity, so the paper track record is untouched.
+ *
+ * TWO PRODUCTS:
+ *  - INTRADAY (MIS): leveraged, protected by a day STOP_LOSS order, force-closed at 15:12.
+ *  - CNC (delivery), for every hold longer than a day. Behind a third switch,
+ *    DHAN_SWING_ENABLED (default off). Buys only (delivery cannot be short), no leverage,
+ *    never touched by the 15:12 sweep, and protected by a Forever order: a day order would
+ *    lapse every evening. Selling delivery shares needs DDPI on the account, so a swing
+ *    entry is refused unless Dhan's login answer says DDPI is active.
  */
 
 type Mode = 'off' | 'log' | 'sandbox' | 'live';
 type Side = 'BUY' | 'SELL';
+type Product = 'INTRADAY' | 'CNC';
+
+/** What a resting stop is doing: still waiting, already sold, or gone without selling. */
+type StopState = { state: 'RESTING' | 'FIRED' | 'GONE' | 'UNKNOWN'; fillPrice?: number };
+
+const productOf = (row: { product?: string | null }): Product => (row.product === 'CNC' ? 'CNC' : 'INTRADAY');
+const label = (product: Product): string => (product === 'CNC' ? 'CNC' : 'MIS');
 
 interface OpenPosition {
   symbol: string;
@@ -36,10 +51,11 @@ interface OpenPosition {
   side: Side;
   qty: number;
   simEntryPrice: number;
+  product: Product;
   orderId?: string;
   fillPrice?: number;
   stopPrice?: number; // original stop the resting broker SL is pegged to
-  slOrderId?: string; // resting STOP_LOSS (limit) order id (catastrophic backstop)
+  slOrderId?: string; // resting stop: a STOP_LOSS order id (INTRADAY) or a Forever order id (CNC)
 }
 
 // EOD square-off backstop window (IST minutes-of-day). We force-flatten any still-open real
@@ -75,6 +91,9 @@ export class DhanService implements OnModuleInit {
   private readonly maxOrdersPerDay: number;
   private readonly maxDailyLoss: number; // rupees; trips kill-switch
   private readonly slLimitBufferPct: number; // limit offset past the SL trigger (keeps it inside LPP)
+  private readonly swingEnabled: boolean; // third switch: delivery (CNC) entries for swing trades
+  private readonly swingStopBufferPct: number; // limit offset for the overnight stop (wider: it must survive a gap)
+  private ddpi?: boolean; // from Dhan's login answer: may this account sell delivery shares without a T-PIN?
 
   // Shared HTTP client for ALL Dhan calls. When DHAN_HTTP_PROXY is set, every request
   // (token generation AND order placement) egresses through the static-IP proxy — Dhan
@@ -121,6 +140,8 @@ export class DhanService implements OnModuleInit {
     this.maxOrdersPerDay = num('DHAN_MAX_ORDERS_PER_DAY', 20);
     this.maxDailyLoss = num('DHAN_MAX_DAILY_LOSS', 3 * BASE_CELL_CAPITAL * RISK_PER_TRADE_PCT);
     this.slLimitBufferPct = num('DHAN_SL_LIMIT_BUFFER_PCT', 0.0015);
+    this.swingEnabled = (this.config.get<string>('DHAN_SWING_ENABLED') || '').toLowerCase() === 'true';
+    this.swingStopBufferPct = num('DHAN_SWING_STOP_BUFFER_PCT', 0.01);
 
     // Static-IP egress: route every Dhan request through the proxy when configured.
     const proxyUrl = this.config.get<string>('DHAN_HTTP_PROXY');
@@ -135,7 +156,8 @@ export class DhanService implements OnModuleInit {
     this.logger.log(
       `DhanService mode=${this.mode} | per order: notional ₹${this.maxNotional}×${this.intradayLeverage} ` +
         `risk ₹${this.maxRisk} maxQty ${this.maxQty} | per day: ${this.maxOrdersPerDay} orders, ` +
-        `stop after ₹${this.maxDailyLoss} lost | entries need a PROVEN cell switched on by the owner`,
+        `stop after ₹${this.maxDailyLoss} lost | swing (delivery) ${this.swingEnabled ? 'ON' : 'off'} | ` +
+        `entries need a PROVEN cell switched on by the owner`,
     );
     if (this.mode !== 'off' && this.mode !== 'log' && !this.clientId) {
       this.logger.warn('DHAN_CLIENT_ID missing — sandbox/live orders will fail.');
@@ -257,7 +279,11 @@ export class DhanService implements OnModuleInit {
     if (!this.brokerActive()) return;
     this.rolloverDay();
 
-    const openRows = await this.prisma.dhanPosition.findMany({ where: { status: 'OPEN' } });
+    // Delivery positions are meant to be held overnight: the sweep never touches them, and
+    // never counts their shares as part of an intraday position in the same stock.
+    const openRows = (await this.prisma.dhanPosition.findMany({ where: { status: 'OPEN' } })).filter(
+      (r) => productOf(r) === 'INTRADAY',
+    );
     if (openRows.length === 0) return;
 
     const broker = await this.getPositions();
@@ -267,7 +293,7 @@ export class DhanService implements OnModuleInit {
     }
     const netQtyFor = (symbol: string): number =>
       broker
-        .filter((p) => p.tradingSymbol === symbol)
+        .filter((p) => p.tradingSymbol === symbol && p.productType !== 'CNC')
         .reduce((sum, p) => sum + Number(p.netQty || 0), 0);
 
     for (const row of openRows) {
@@ -313,7 +339,7 @@ export class DhanService implements OnModuleInit {
 
       const tag = `${exitSide} ${row.symbol} ×${qty} MIS MARKET (signal #${row.signalId})`;
       try {
-        const res = await this.postOrder({ transactionType: exitSide, securityId: row.securityId, qty });
+        const res = await this.postOrder({ transactionType: exitSide, securityId: row.securityId, qty, product: 'INTRADAY' });
         const orderId = res?.orderId as string | undefined;
         const fill = orderId ? await this.pollFill(orderId) : undefined;
         // Reconcile P&L from the in-memory position if present, else from the durable row.
@@ -322,6 +348,7 @@ export class DhanService implements OnModuleInit {
           securityId: row.securityId,
           side: posSide,
           qty,
+          product: 'INTRADAY',
           simEntryPrice: row.simEntryPrice,
           orderId: row.orderId ?? undefined,
           fillPrice: row.fillPrice ?? undefined,
@@ -375,42 +402,51 @@ export class DhanService implements OnModuleInit {
       return;
     }
     const brokerPositions = await this.getPositions();
-    const brokerReadOk = brokerPositions !== null; // null = couldn't reach broker (never treat as flat)
-    const netQtyFor = (symbol: string): number =>
+    // Delivery shares leave the positions list the day after they are bought and sit in the
+    // holdings instead, so a delivery position is flat only when BOTH lists say so.
+    const holdings = rows.some((r) => productOf(r) === 'CNC') ? await this.getHoldings() : [];
+    const netQtyFor = (symbol: string, product: Product): number =>
       (brokerPositions ?? [])
-        .filter((p) => p.tradingSymbol === symbol)
-        .reduce((sum, p) => sum + Number(p.netQty || 0), 0);
+        .filter((p) => p.tradingSymbol === symbol && (p.productType === 'CNC') === (product === 'CNC'))
+        .reduce((sum, p) => sum + Number(p.netQty || 0), 0) +
+      (product === 'CNC'
+        ? (holdings ?? []).filter((h) => h.tradingSymbol === symbol).reduce((sum, h) => sum + h.totalQty, 0)
+        : 0);
 
     for (const row of rows) {
+      const product = productOf(row);
+      // null = couldn't reach broker (never treat as flat)
+      const brokerReadOk = brokerPositions !== null && (product === 'INTRADAY' || holdings !== null);
       const pos: OpenPosition = {
         symbol: row.symbol,
         securityId: row.securityId ?? '',
         side: row.side as Side,
         qty: row.qty,
         simEntryPrice: row.simEntryPrice,
+        product,
         orderId: row.orderId ?? undefined,
         fillPrice: row.fillPrice ?? undefined,
         stopPrice: row.stopPrice ?? undefined,
         slOrderId: row.slOrderId ?? undefined,
       };
-      const brokerNet = netQtyFor(row.symbol);
+      const brokerNet = netQtyFor(row.symbol, product);
 
       // If the resting stop already fired while we were down, the position is flat.
-      // (Runs regardless of the positions read — getOrderStatus is an independent call.)
+      // (Runs regardless of the positions read — the stop's status is an independent call.)
       if (pos.slOrderId) {
-        const slStatus = await this.getOrderStatus(pos.slOrderId).catch(() => undefined);
-        if (slStatus?.orderStatus === 'TRADED') {
-          this.reconcileExit(pos, slStatus.averageTradedPrice, `reconcile #${row.signalId}`, `SL fired (boot)`);
+        const sl = await this.stopState(pos);
+        if (sl.state === 'FIRED') {
+          this.reconcileExit(pos, sl.fillPrice, `reconcile #${row.signalId}`, `SL fired (boot)`);
           await this.closePosition(row.signalId, {
             exitOrderId: pos.slOrderId,
-            exitFillPrice: slStatus.averageTradedPrice,
+            exitFillPrice: sl.fillPrice,
             closeReason: 'SL fired (reconciled on boot)',
           });
           continue;
         }
-        if (slStatus && slStatus.orderStatus !== 'PENDING' && slStatus.orderStatus !== 'TRANSIT') {
+        if (sl.state === 'GONE') {
           this.logger.warn(
-            `[dhan:boot] signal #${row.signalId} resting SL is ${slStatus.orderStatus} — position now UNPROTECTED.`,
+            `[dhan:boot] signal #${row.signalId} resting SL is no longer at the broker — position now UNPROTECTED.`,
           );
           pos.slOrderId = undefined;
         }
@@ -418,6 +454,7 @@ export class DhanService implements OnModuleInit {
 
       if (brokerReadOk && brokerNet === 0) {
         // Broker DEFINITIVELY flat — exited while we were down (MIS square / manual / SL). Close the row.
+        // (For a delivery position: neither in today's positions nor in the holdings.)
         this.logger.log(`[dhan:boot] signal #${row.signalId} (${row.symbol}) flat at broker — marking CLOSED.`);
         await this.closePosition(row.signalId, { closeReason: 'reconciled-flat-on-boot' });
         continue;
@@ -455,13 +492,14 @@ export class DhanService implements OnModuleInit {
     const securityId = await this.liveCell(input.stockId, input.strategyName, symbol);
     if (!securityId) return;
 
-    // Swing/positional would need CNC (delivery) + a non-intraday EOD-sweep exclusion, which are not
-    // wired yet. Only INTRADAY (MIS) is executed for real money; the current whitelist is intraday-only.
-    if (input.holdDuration && input.holdDuration !== 'INTRADAY') {
-      this.logger.warn(
-        `[dhan] skip entry ${symbol}: real-money swing/CNC not supported yet (holdDuration=${input.holdDuration})`,
-      );
-      return;
+    // Anything held longer than a day is a delivery (CNC) position, behind its own switch.
+    const product: Product = input.holdDuration && input.holdDuration !== 'INTRADAY' ? 'CNC' : 'INTRADAY';
+    if (product === 'CNC') {
+      const refusal = await this.swingRefusal(input.signalType);
+      if (refusal) {
+        this.logger.warn(`[dhan] skip entry ${symbol} (${input.holdDuration}): ${refusal}`);
+        return;
+      }
     }
 
     const side = input.signalType === 'BUY' ? 'BUY' : 'SELL';
@@ -481,7 +519,7 @@ export class DhanService implements OnModuleInit {
 
     const exitSide: Side = side === 'BUY' ? 'SELL' : 'BUY';
     const stopPrice = input.stopLoss && input.stopLoss > 0 ? this.roundTick(input.stopLoss) : undefined;
-    const tag = `${side} ${symbol} ×${qty} MIS MARKET (signal #${input.signalId})`;
+    const tag = `${side} ${symbol} ×${qty} ${label(product)} MARKET (signal #${input.signalId})`;
 
     if (this.mode === 'log') {
       this.logger.log(`[dhan:LOG] INTENDED ENTRY → ${tag} | securityId=${securityId}`);
@@ -490,14 +528,14 @@ export class DhanService implements OnModuleInit {
           `[dhan:LOG] INTENDED PROTECTIVE STOP → ${exitSide} ${symbol} ×${qty} SL trigger ₹${stopPrice}`,
         );
       }
-      this.openPositions.set(input.signalId, { symbol, securityId, side, qty, simEntryPrice: input.entryPrice, stopPrice });
+      this.openPositions.set(input.signalId, { symbol, securityId, side, qty, simEntryPrice: input.entryPrice, product, stopPrice });
       this.ordersToday++;
       return;
     }
 
     // sandbox / live
     try {
-      const res = await this.postOrder({ transactionType: side, securityId, qty });
+      const res = await this.postOrder({ transactionType: side, securityId, qty, product });
       const orderId = res?.orderId as string | undefined;
       const fillPrice = orderId ? await this.pollFill(orderId) : undefined;
       this.openPositions.set(input.signalId, {
@@ -506,6 +544,7 @@ export class DhanService implements OnModuleInit {
         side,
         qty,
         simEntryPrice: input.entryPrice,
+        product,
         orderId,
         fillPrice,
         stopPrice,
@@ -520,7 +559,7 @@ export class DhanService implements OnModuleInit {
       // Catastrophic backstop: rest a broker-side STOP_LOSS (limit) at the ORIGINAL stop.
       // Fail-open — the entry already exists; never undo it, just alert loudly if unprotected.
       if (stopPrice) {
-        await this.armProtectiveStop(input.signalId, exitSide, symbol, securityId, qty, stopPrice);
+        await this.armProtectiveStop(input.signalId, exitSide, symbol, securityId, qty, stopPrice, product);
       } else {
         this.logger.warn(
           `[dhan:${this.mode}] no stopLoss provided for ${symbol} (signal #${input.signalId}) — NO broker stop placed`,
@@ -540,7 +579,9 @@ export class DhanService implements OnModuleInit {
     if (!pos) return; // not a Dhan-managed position
 
     const exitSide: Side = pos.side === 'BUY' ? 'SELL' : 'BUY';
-    const tag = `${exitSide} ${pos.symbol} ×${pos.qty} MIS MARKET (signal #${input.signalId})`;
+    const tag = `${exitSide} ${pos.symbol} ×${pos.qty} ${label(pos.product)} MARKET (signal #${input.signalId})`;
+    // What closes the position if this exit cannot be placed.
+    const lastNet = pos.product === 'CNC' ? 'the resting stop only: a delivery position has no end-of-day square-off' : 'the resting SL or MIS EOD square-off';
 
     if (!pos.orderId) {
       // Logged-only position (mode "log"): there is nothing at the broker to exit.
@@ -557,28 +598,28 @@ export class DhanService implements OnModuleInit {
 
     // Coordinate with the resting broker stop BEFORE placing our own market exit.
     if (pos.slOrderId) {
-      const status = await this.getOrderStatus(pos.slOrderId).catch(() => undefined);
-      if (status?.orderStatus === 'TRADED') {
+      const status = await this.stopState(pos);
+      if (status.state === 'FIRED') {
         // Broker stop already fired — position is flat. Reconcile from the SL fill; do NOT sell again.
-        const pnl = this.reconcileExit(pos, status.averageTradedPrice, tag, `SL fired orderId=${pos.slOrderId}`);
+        const pnl = this.reconcileExit(pos, status.fillPrice, tag, `SL fired orderId=${pos.slOrderId}`);
         await this.closePosition(input.signalId, {
           exitOrderId: pos.slOrderId,
-          exitFillPrice: status.averageTradedPrice,
+          exitFillPrice: status.fillPrice,
           realizedPnl: pnl,
           closeReason: 'SL fired',
         });
         this.openPositions.delete(input.signalId);
         return;
       }
-      const cancelled = await this.cancelOrder(pos.slOrderId).then(() => true).catch(() => false);
+      const cancelled = await this.cancelStop(pos).then(() => true).catch(() => false);
       if (!cancelled) {
         // Cancel failed — it may have just triggered. Re-check once.
-        const recheck = await this.getOrderStatus(pos.slOrderId).catch(() => undefined);
-        if (recheck?.orderStatus === 'TRADED') {
-          const pnl = this.reconcileExit(pos, recheck.averageTradedPrice, tag, `SL fired mid-cancel orderId=${pos.slOrderId}`);
+        const recheck = await this.stopState(pos);
+        if (recheck.state === 'FIRED') {
+          const pnl = this.reconcileExit(pos, recheck.fillPrice, tag, `SL fired mid-cancel orderId=${pos.slOrderId}`);
           await this.closePosition(input.signalId, {
             exitOrderId: pos.slOrderId,
-            exitFillPrice: recheck.averageTradedPrice,
+            exitFillPrice: recheck.fillPrice,
             realizedPnl: pnl,
             closeReason: 'SL fired mid-cancel',
           });
@@ -587,13 +628,13 @@ export class DhanService implements OnModuleInit {
         }
         // Cannot confirm the SL is cancelled or filled — do NOT place a market exit (double-sell → net short).
         this.logger.error(
-          `[dhan:${this.mode}] EXIT ABORTED ${tag}: could not cancel resting SL ${pos.slOrderId}. Leaving broker stop / MIS EOD to flatten.`,
+          `[dhan:${this.mode}] EXIT ABORTED ${tag}: could not cancel resting SL ${pos.slOrderId}. Left to ${lastNet}.`,
         );
         void this.telegram
           .sendAlert(
             'DHAN: EXIT ABORTED (stop cancel failed)',
             `Could not cancel the resting stop for <b>${pos.symbol}</b> ×${pos.qty} (signal #${input.signalId}); ` +
-              `skipped the market exit to avoid a double-sell. The position will be closed by the resting SL or MIS EOD square-off. Verify manually.`,
+              `skipped the market exit to avoid a double-sell. The position will be closed by ${lastNet}. Verify manually.`,
           )
           .catch(() => undefined);
         this.openPositions.delete(input.signalId);
@@ -603,7 +644,7 @@ export class DhanService implements OnModuleInit {
     }
 
     try {
-      const res = await this.postOrder({ transactionType: exitSide, securityId: pos.securityId, qty: pos.qty });
+      const res = await this.postOrder({ transactionType: exitSide, securityId: pos.securityId, qty: pos.qty, product: pos.product });
       const orderId = res?.orderId as string | undefined;
       const exitFill = orderId ? await this.pollFill(orderId) : undefined;
       const pnl = this.reconcileExit(pos, exitFill, tag, `market orderId=${orderId}`);
@@ -616,6 +657,17 @@ export class DhanService implements OnModuleInit {
     } catch (err: any) {
       // Exit didn't happen — DB row stays OPEN so a later boot-reconcile can catch it.
       this.logger.error(`[dhan:${this.mode}] EXIT FAILED ${tag}: ${this.errMsg(err)} — position left OPEN for reconcile.`);
+      if (pos.product === 'CNC') {
+        // Nothing sweeps a delivery position at the close, and its stop was just cancelled.
+        void this.telegram
+          .sendAlert(
+            'DHAN: SWING EXIT FAILED',
+            `The sell order for <b>${pos.symbol}</b> ×${pos.qty} (signal #${input.signalId}) was refused, and its resting stop ` +
+              `is already cancelled. The shares are still held with no stop at the broker. Sell them by hand. ` +
+              `Reason: ${this.errMsg(err).slice(0, 200)}`,
+          )
+          .catch(() => undefined);
+      }
     } finally {
       this.openPositions.delete(input.signalId);
     }
@@ -638,7 +690,15 @@ export class DhanService implements OnModuleInit {
     securityId: string,
     qty: number,
     triggerPrice: number,
+    product: Product = 'INTRADAY',
   ): Promise<void> {
+    // A delivery position's stop is a Forever order: it stays at the broker across days.
+    const place = (bufferPct?: number) =>
+      product === 'CNC'
+        ? this.postForeverStop({ transactionType: exitSide, securityId, qty, triggerPrice, bufferPct })
+        : this.postProtectiveStop({ transactionType: exitSide, securityId, qty, triggerPrice, bufferPct });
+    const accepts = (id: string) => (product === 'CNC' ? this.pollForeverAccepted(id) : this.pollAccepted(id));
+    const baseBuffer = product === 'CNC' ? this.swingStopBufferPct : this.slLimitBufferPct;
     const setSl = async (slOrderId: string | undefined) => {
       const pos = this.openPositions.get(signalId);
       if (pos) pos.slOrderId = slOrderId;
@@ -646,10 +706,10 @@ export class DhanService implements OnModuleInit {
     };
 
     try {
-      const sl = await this.postProtectiveStop({ transactionType: exitSide, securityId, qty, triggerPrice });
+      const sl = await place();
       const slOrderId = sl?.orderId as string | undefined;
       await setSl(slOrderId);
-      const accepted = slOrderId ? await this.pollAccepted(slOrderId) : false;
+      const accepted = slOrderId ? await accepts(slOrderId) : false;
 
       if (accepted === true) {
         this.logger.log(
@@ -668,16 +728,10 @@ export class DhanService implements OnModuleInit {
       this.logger.error(
         `[dhan:${this.mode}] protective SL REJECTED for ${symbol} (signal #${signalId}) — retrying once with a wider buffer.`,
       );
-      const retry = await this.postProtectiveStop({
-        transactionType: exitSide,
-        securityId,
-        qty,
-        triggerPrice,
-        bufferPct: this.slLimitBufferPct * 2,
-      });
+      const retry = await place(baseBuffer * 2);
       const retryId = retry?.orderId as string | undefined;
       await setSl(retryId);
-      const retryAccepted = retryId ? await this.pollAccepted(retryId) : false;
+      const retryAccepted = retryId ? await accepts(retryId) : false;
 
       if (retryAccepted === true) {
         this.logger.log(
@@ -694,23 +748,27 @@ export class DhanService implements OnModuleInit {
 
       // Both attempts rejected — position is genuinely unprotected at the broker.
       await setSl(undefined);
-      await this.alertUnprotected(symbol, qty, signalId, 'stop-loss REJECTED twice (original + wider-buffer retry)');
+      await this.alertUnprotected(symbol, qty, signalId, 'stop-loss REJECTED twice (original + wider-buffer retry)', product);
     } catch (slErr: any) {
       // Transport/auth error placing the SL — treat as unprotected (fail-open, entry kept).
       this.logger.error(
         `[dhan:${this.mode}] PROTECTIVE STOP FAILED for ${symbol} (signal #${signalId}): ${this.errMsg(slErr)}`,
       );
-      await this.alertUnprotected(symbol, qty, signalId, this.errMsg(slErr));
+      await this.alertUnprotected(symbol, qty, signalId, this.errMsg(slErr), product);
     }
   }
 
   /** Fire the "position unprotected" Telegram alert (best-effort). */
-  private async alertUnprotected(symbol: string, qty: number, signalId: number, reason: string): Promise<void> {
+  private async alertUnprotected(symbol: string, qty: number, signalId: number, reason: string, product: Product = 'INTRADAY'): Promise<void> {
+    const left =
+      product === 'CNC'
+        ? 'protected only by the soft engine stop. A delivery position is NOT closed at the end of the day.'
+        : 'protected only by the soft engine stop and the 15:12 EOD square-off.';
     await this.telegram
       .sendAlert(
         'DHAN: POSITION UNPROTECTED',
         `Entry filled but the broker stop-loss could not be placed for <b>${symbol}</b> ×${qty} (signal #${signalId}). ` +
-          `No resting SL at the broker — protected only by the soft engine stop and the 15:12 EOD square-off. ` +
+          `No resting SL at the broker — ${left} ` +
           `Reason: ${reason}`,
       )
       .catch(() => undefined);
@@ -770,6 +828,27 @@ export class DhanService implements OnModuleInit {
     return cell.stock.dhanSecurityId;
   }
 
+  /**
+   * Why a swing (delivery) entry may not be placed, or undefined when it may. On top of the
+   * two locks: the swing switch, buys only, and DDPI. Without DDPI every sell of delivery
+   * shares needs a T-PIN typed by the owner, so the exit and the resting stop would be
+   * refused, and a position that cannot be closed is worse than no position.
+   */
+  private async swingRefusal(signalType: string): Promise<string | undefined> {
+    if (!this.swingEnabled) return 'real money for swing trades is switched off (DHAN_SWING_ENABLED)';
+    if (signalType !== 'BUY') return 'a delivery position cannot be short';
+    if (this.mode === 'log') return undefined; // nothing reaches the broker
+    try {
+      await this.getToken(); // the login answer carries the DDPI flag
+    } catch (err: any) {
+      return `could not log in to check DDPI: ${this.errMsg(err)}`;
+    }
+    if (this.ddpi === true) return undefined;
+    return this.ddpi === false
+      ? 'DDPI is not active on the Dhan account, so delivery shares could not be sold by the system'
+      : 'DDPI status is not known (it comes with a TOTP login, not with a pasted token)';
+  }
+
   /** Rebuild an in-memory position from its durable row (after a restart, or in exit-only). */
   private async rehydratePosition(signalId: number): Promise<OpenPosition | undefined> {
     try {
@@ -781,6 +860,7 @@ export class DhanService implements OnModuleInit {
         side: row.side as Side,
         qty: row.qty,
         simEntryPrice: row.simEntryPrice,
+        product: productOf(row),
         orderId: row.orderId ?? undefined,
         fillPrice: row.fillPrice ?? undefined,
         stopPrice: row.stopPrice ?? undefined,
@@ -853,6 +933,7 @@ export class DhanService implements OnModuleInit {
       side: pos.side,
       qty: pos.qty,
       simEntryPrice: pos.simEntryPrice,
+      product: pos.product,
       orderId: pos.orderId ?? null,
       fillPrice: pos.fillPrice ?? null,
       stopPrice: pos.stopPrice ?? null,
@@ -912,12 +993,12 @@ export class DhanService implements OnModuleInit {
 
   // ── Dhan HTTP ───────────────────────────────────────────────────────────────
 
-  private async postOrder(o: { transactionType: Side; securityId: string; qty: number }) {
+  private async postOrder(o: { transactionType: Side; securityId: string; qty: number; product: Product }) {
     const body = {
       dhanClientId: this.clientId,
       transactionType: o.transactionType,
       exchangeSegment: 'NSE_EQ',
-      productType: 'INTRADAY',
+      productType: o.product,
       orderType: 'MARKET',
       validity: 'DAY',
       securityId: o.securityId,
@@ -974,6 +1055,135 @@ export class DhanService implements OnModuleInit {
         })
         .then((r) => r.data),
     );
+  }
+
+  /**
+   * The overnight stop for a delivery position: a Forever order (Dhan's GTT), single trigger.
+   * It rests at the broker across days until the price trades at the trigger, then sends a
+   * limit order. The limit sits further past the trigger than the intraday stop's (default
+   * 1%), because an overnight gap can open below a tight limit and leave the stop unfilled.
+   * Request shape as in Dhan's own client (POST /forever/orders).
+   */
+  private async postForeverStop(o: {
+    transactionType: Side;
+    securityId: string;
+    qty: number;
+    triggerPrice: number;
+    bufferPct?: number;
+  }) {
+    const buf = o.bufferPct ?? this.swingStopBufferPct;
+    const limit =
+      o.transactionType === 'SELL'
+        ? this.roundTick(o.triggerPrice * (1 - buf))
+        : this.roundTick(o.triggerPrice * (1 + buf));
+    const body = {
+      dhanClientId: this.clientId,
+      orderFlag: 'SINGLE',
+      transactionType: o.transactionType,
+      exchangeSegment: 'NSE_EQ',
+      productType: 'CNC',
+      orderType: 'LIMIT',
+      validity: 'DAY',
+      securityId: o.securityId,
+      quantity: o.qty,
+      disclosedQuantity: 0,
+      price: limit,
+      triggerPrice: o.triggerPrice,
+    };
+    return this.authed((token) =>
+      this.http
+        .post(`${this.baseUrl}/forever/orders`, body, {
+          headers: { 'access-token': token, 'Content-Type': 'application/json' },
+          timeout: 10000,
+        })
+        .then((r) => r.data),
+    );
+  }
+
+  /**
+   * Where a Forever order stands, read from the list of them (GET /forever/orders).
+   * Throws when the list cannot be read. An order missing from the list is UNKNOWN, never
+   * "gone": acting on a guess here could sell the same shares twice.
+   */
+  private async getForeverState(orderId: string): Promise<StopState> {
+    const data = await this.authed((token) =>
+      this.http
+        .get(`${this.baseUrl}/forever/orders`, { headers: { 'access-token': token }, timeout: 10000 })
+        .then((r) => r.data),
+    );
+    const row = (Array.isArray(data) ? data : []).find((o: any) => String(o?.orderId) === orderId);
+    if (!row) return { state: 'UNKNOWN' };
+    const status = String(row.orderStatus || '').toUpperCase();
+    if (status === 'TRADED') {
+      const price = Number(row.averageTradedPrice ?? row.price);
+      return { state: 'FIRED', fillPrice: Number.isFinite(price) && price > 0 ? price : undefined };
+    }
+    if (status === 'CONFIRM' || status === 'PENDING' || status === 'TRANSIT' || status === 'TRIGGERED') return { state: 'RESTING' };
+    if (status === 'REJECTED' || status === 'CANCELLED' || status === 'EXPIRED') return { state: 'GONE' };
+    return { state: 'UNKNOWN' };
+  }
+
+  /** Was a just-placed Forever order accepted? true / false / undefined (still unknown). */
+  private async pollForeverAccepted(orderId: string, tries = 4, delayMs = 500): Promise<boolean | undefined> {
+    for (let i = 0; i < tries; i++) {
+      try {
+        const s = await this.getForeverState(orderId);
+        if (s.state === 'GONE') return false;
+        if (s.state === 'RESTING' || s.state === 'FIRED') return true;
+      } catch (err: any) {
+        this.logger.warn(`[dhan] accept poll for forever order ${orderId} errored: ${this.errMsg(err)}`);
+      }
+      if (i < tries - 1) await this.sleep(delayMs);
+    }
+    return undefined;
+  }
+
+  /** The resting stop of a position, whichever kind it is. Never throws: a failed read is UNKNOWN. */
+  private async stopState(pos: OpenPosition): Promise<StopState> {
+    if (!pos.slOrderId) return { state: 'GONE' };
+    try {
+      if (pos.product === 'CNC') return await this.getForeverState(pos.slOrderId);
+      const s = await this.getOrderStatus(pos.slOrderId);
+      if (s.orderStatus === 'TRADED') return { state: 'FIRED', fillPrice: s.averageTradedPrice };
+      if (s.orderStatus === 'PENDING' || s.orderStatus === 'TRANSIT') return { state: 'RESTING' };
+      return s.orderStatus ? { state: 'GONE' } : { state: 'UNKNOWN' };
+    } catch {
+      return { state: 'UNKNOWN' };
+    }
+  }
+
+  /** Cancel a position's resting stop. Throws on failure so the caller can re-check it. */
+  private async cancelStop(pos: OpenPosition): Promise<void> {
+    if (!pos.slOrderId) return;
+    if (pos.product !== 'CNC') return this.cancelOrder(pos.slOrderId);
+    await this.authed((token) =>
+      this.http.delete(`${this.baseUrl}/forever/orders/${pos.slOrderId}`, {
+        headers: { 'access-token': token },
+        timeout: 10000,
+      }),
+    );
+  }
+
+  /**
+   * Delivery shares held in the demat account. null = could not be read (never treat that
+   * as "holds nothing"). Dhan answers an account with no holdings with an error, which
+   * also comes back as null here: the safe direction, the position row stays open.
+   */
+  private async getHoldings(): Promise<Array<{ tradingSymbol: string; totalQty: number }> | null> {
+    try {
+      const data = await this.authed((token) =>
+        this.http
+          .get(`${this.baseUrl}/holdings`, { headers: { 'access-token': token }, timeout: 10000 })
+          .then((r) => r.data),
+      );
+      return (Array.isArray(data) ? data : []).map((h: any) => ({
+        tradingSymbol: h.tradingSymbol,
+        totalQty: Number(h.totalQty ?? 0),
+      }));
+    } catch (err: any) {
+      this.logger.error(`[dhan] getHoldings failed: ${this.errMsg(err)}`);
+      return null;
+    }
   }
 
   /** Cancel a resting order by id. Throws on failure so the caller can react (e.g. re-check status). */
@@ -1118,6 +1328,7 @@ export class DhanService implements OnModuleInit {
     const stored = await this.loadStoredToken();
     if (stored && stored.expiresAtMs - Date.now() > 60_000) {
       this.cachedToken = stored;
+      this.ddpi = stored.ddpi;
       return stored.token;
     }
     // Preferred: self-generate a fresh 24h token via TOTP.
@@ -1135,10 +1346,10 @@ export class DhanService implements OnModuleInit {
     void this.prisma.dhanToken.deleteMany({}).catch(() => undefined); // the stored one is dead too
   }
 
-  private async loadStoredToken(): Promise<{ token: string; expiresAtMs: number } | undefined> {
+  private async loadStoredToken(): Promise<{ token: string; expiresAtMs: number; ddpi?: boolean } | undefined> {
     try {
       const row = await this.prisma.dhanToken.findUnique({ where: { id: 1 } });
-      return row ? { token: row.token, expiresAtMs: row.expiresAt.getTime() } : undefined;
+      return row ? { token: row.token, expiresAtMs: row.expiresAt.getTime(), ddpi: row.ddpi ?? undefined } : undefined;
     } catch {
       return undefined; // table missing or DB down: fall through to generating one
     }
@@ -1166,12 +1377,16 @@ export class DhanService implements OnModuleInit {
       const expiry = res.data?.expiryTime ? new Date(res.data.expiryTime).getTime() : Date.now() + 23 * 3600_000;
       if (!token) throw new Error('Dhan returned no accessToken');
       this.cachedToken = { token, expiresAtMs: expiry };
+      // Dhan's login answer says whether DDPI is active (givenPowerOfAttorney).
+      const poa = res.data?.givenPowerOfAttorney;
+      this.ddpi = typeof poa === 'boolean' ? poa : undefined;
+      const ddpi = this.ddpi ?? null;
       this.logger.log('[dhan] access token refreshed via TOTP');
       await this.prisma.dhanToken
         .upsert({
           where: { id: 1 },
-          create: { id: 1, token, expiresAt: new Date(expiry) },
-          update: { token, expiresAt: new Date(expiry) },
+          create: { id: 1, token, expiresAt: new Date(expiry), ddpi },
+          update: { token, expiresAt: new Date(expiry), ddpi },
         })
         .catch((e: any) => this.logger.error(`[dhan] could not store the token: ${this.errMsg(e)}`));
       return token;
@@ -1196,11 +1411,11 @@ export class DhanService implements OnModuleInit {
   /** What the owner needs to see: mode, limits, today's counters, open real positions. No secrets. */
   async status() {
     this.rolloverDay();
-    let open: Array<{ signalId: number; symbol: string; side: string; qty: number; fillPrice: number | null; slOrderId: string | null }> = [];
+    let open: Array<{ signalId: number; symbol: string; side: string; qty: number; product: string; fillPrice: number | null; slOrderId: string | null }> = [];
     try {
       open = await this.prisma.dhanPosition.findMany({
         where: { status: 'OPEN' },
-        select: { signalId: true, symbol: true, side: true, qty: true, fillPrice: true, slOrderId: true },
+        select: { signalId: true, symbol: true, side: true, qty: true, product: true, fillPrice: true, slOrderId: true },
       });
     } catch {
       /* table missing before the migration: report no positions */
@@ -1210,6 +1425,7 @@ export class DhanService implements OnModuleInit {
       entriesAllowed: this.entriesAllowed(),
       entriesHaltedToday: this.entriesHalted,
       exitOnly: this.exitOnly,
+      swing: { enabled: this.swingEnabled, ddpi: this.ddpi ?? null, notionalPerOrder: this.maxNotional },
       credentialsConfigured: !!(this.clientId && this.pin && this.totpSecret) || !!this.manualToken,
       limits: {
         notionalPerOrder: this.maxNotional * this.intradayLeverage,

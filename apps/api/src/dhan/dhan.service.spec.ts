@@ -53,16 +53,25 @@ function fakePrisma(cell: Row | null) {
 }
 
 /** A broker that fills market orders at `fill` and reports stop orders as `stopStatus`. */
-function fakeBroker(opts: { fill?: number; stopStatus?: string } = {}) {
+function fakeBroker(
+  opts: { fill?: number; stopStatus?: string; foreverStatus?: string; holdings?: Row[] | 'unreadable'; positions?: Row[] } = {},
+) {
   const calls: Array<{ method: string; url: string; body?: any }> = [];
   const orders = new Map<string, Row>();
+  const forever: Row[] = []; // Forever orders: the stops that stay at the broker overnight
   let n = 0;
   return {
     calls,
     orders,
+    forever,
     post: vi.fn(async (url: string, body?: any) => {
       calls.push({ method: 'POST', url, body });
       if (url.includes('generateAccessToken')) throw new Error('auth endpoint not expected in this test');
+      if (url.endsWith('/forever/orders')) {
+        const fid = `F${++n}`;
+        forever.push({ orderId: fid, orderStatus: opts.foreverStatus ?? 'CONFIRM' });
+        return { data: { orderId: fid } };
+      }
       const id = `${body.orderType === 'STOP_LOSS' ? 'S' : 'M'}${++n}`;
       orders.set(
         id,
@@ -74,12 +83,23 @@ function fakeBroker(opts: { fill?: number; stopStatus?: string } = {}) {
     }),
     get: vi.fn(async (url: string) => {
       calls.push({ method: 'GET', url });
-      if (url.endsWith('/positions')) return { data: [] };
+      if (url.endsWith('/positions')) return { data: opts.positions ?? [] };
+      if (url.endsWith('/forever/orders')) return { data: forever };
+      if (url.endsWith('/holdings')) {
+        if (opts.holdings === 'unreadable') throw new Error('holdings not readable');
+        return { data: opts.holdings ?? [] };
+      }
       return { data: orders.get(url.split('/').pop() as string) ?? {} };
     }),
     delete: vi.fn(async (url: string) => {
       calls.push({ method: 'DELETE', url });
       const id = url.split('/').pop() as string;
+      const resting = forever.find((f) => f.orderId === id);
+      if (url.includes('/forever/orders/')) {
+        if (resting?.orderStatus === 'TRADED') throw new Error('already traded');
+        if (resting) resting.orderStatus = 'CANCELLED';
+        return { data: {} };
+      }
       orders.set(id, { orderStatus: 'CANCELLED' });
       return { data: {} };
     }),
@@ -109,7 +129,9 @@ const ENTRY = {
   stopLoss: 98,
   holdDuration: 'INTRADAY',
 };
-const orderPosts = (b: ReturnType<typeof fakeBroker>) => b.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/orders'));
+const orderPosts = (b: ReturnType<typeof fakeBroker>) =>
+  b.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/orders') && !c.url.endsWith('/forever/orders'));
+const foreverPosts = (b: ReturnType<typeof fakeBroker>) => b.calls.filter((c) => c.method === 'POST' && c.url.endsWith('/forever/orders'));
 
 describe('sizing', () => {
   it('defaults to one cell: ₹10k × 5 notional and ₹200 risk, the smaller of the two', () => {
@@ -159,7 +181,7 @@ describe('the two locks', () => {
     expect(broker.calls).toHaveLength(0);
   });
 
-  it('does not trade swing signals with real money', async () => {
+  it('does not trade swing signals with real money while the swing switch is off', async () => {
     const { svc, broker } = build(LIVE);
     await svc.placeEntry({ ...ENTRY, holdDuration: 'SHORT_SWING' });
     expect(orderPosts(broker)).toHaveLength(0);
@@ -235,6 +257,155 @@ describe('exits never depend on the entry switch', () => {
   });
 });
 
+describe('swing trades (delivery)', () => {
+  const SWING_ON = { ...LIVE, DHAN_SWING_ENABLED: 'true' };
+  const SWING = { ...ENTRY, holdDuration: 'SHORT_SWING' };
+  /** A service whose stored login says DDPI is active (or not). */
+  function swing(ddpi: boolean | null, broker = fakeBroker({ fill: 100 }), env: Record<string, string> = SWING_ON) {
+    const built = build(env, PROVEN_ON, broker);
+    built.prisma._setToken({ id: 1, token: 'stored-token', expiresAt: new Date(Date.now() + 3600_000), ddpi });
+    return built;
+  }
+
+  it('needs the swing switch, a buy, and DDPI active on the account', async () => {
+    const off = swing(true, fakeBroker(), LIVE);
+    await off.svc.placeEntry(SWING);
+    expect(off.broker.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+
+    const short = swing(true);
+    await short.svc.placeEntry({ ...SWING, signalType: 'SELL' });
+    expect(short.broker.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+
+    for (const ddpi of [false, null]) {
+      const noDdpi = swing(ddpi);
+      await noDdpi.svc.placeEntry(SWING);
+      expect(noDdpi.broker.calls.filter((c) => c.method === 'POST')).toHaveLength(0);
+    }
+  });
+
+  it('buys for delivery without leverage and rests a stop that stays overnight', async () => {
+    const { svc, broker, prisma } = swing(true);
+    await svc.placeEntry(SWING);
+    expect(orderPosts(broker)).toHaveLength(1);
+    // ₹10,000 at 1x is 100 shares; the ₹200 risk cap over a ₹2 stop is also 100.
+    expect(orderPosts(broker)[0].body).toMatchObject({ transactionType: 'BUY', productType: 'CNC', orderType: 'MARKET', quantity: '100' });
+    expect(foreverPosts(broker)).toHaveLength(1);
+    expect(foreverPosts(broker)[0].body).toMatchObject({
+      orderFlag: 'SINGLE', transactionType: 'SELL', productType: 'CNC', orderType: 'LIMIT', quantity: 100, triggerPrice: 98, price: 97,
+    });
+    expect(prisma._positions[0]).toMatchObject({ product: 'CNC', status: 'OPEN', slOrderId: 'F2' });
+    expect(svc.computeQty(2500, 2400, 'SHORT_SWING')).toBe(2); // risk ₹200 / ₹100; notional would allow 4
+  });
+
+  it('is left alone by the 15:12 sweep, which still closes an intraday position in the same stock', async () => {
+    const broker = fakeBroker({
+      fill: 100,
+      positions: [
+        { tradingSymbol: 'ZEEL', netQty: 100, productType: 'CNC' },
+        { tradingSymbol: 'ZEEL', netQty: 40, productType: 'INTRADAY' },
+      ],
+    });
+    const { svc, prisma } = swing(true, broker);
+    await svc.placeEntry(SWING);
+    prisma._positions.push({
+      signalId: 8, symbol: 'ZEEL', securityId: '3812', side: 'BUY', qty: 40, simEntryPrice: 100, product: 'INTRADAY',
+      orderId: 'M9', fillPrice: 100, stopPrice: null, slOrderId: null, status: 'OPEN',
+    });
+    const before = orderPosts(broker).length;
+    await svc.squareOffAllOpen('EOD 15:12 square-off');
+    const sweep = orderPosts(broker).slice(before);
+    expect(sweep).toHaveLength(1);
+    expect(sweep[0].body).toMatchObject({ transactionType: 'SELL', productType: 'INTRADAY', quantity: '40' }); // not 140
+    expect(prisma._positions.find((p) => p.signalId === 7)).toMatchObject({ status: 'OPEN', slOrderId: 'F2' });
+    expect(broker.forever[0].orderStatus).toBe('CONFIRM'); // the overnight stop is untouched
+  });
+
+  it('exits by cancelling the overnight stop and selling the delivery shares', async () => {
+    const { svc, broker, prisma } = swing(true);
+    await svc.placeEntry(SWING);
+    await svc.placeExit({ signalId: 7, exitPrice: 104 });
+    expect(broker.calls.some((c) => c.method === 'DELETE' && c.url.endsWith('/forever/orders/F2'))).toBe(true);
+    expect(orderPosts(broker).pop()!.body).toMatchObject({ transactionType: 'SELL', productType: 'CNC', orderType: 'MARKET' });
+    expect(prisma._positions[0]).toMatchObject({ status: 'CLOSED', closeReason: 'market' });
+  });
+
+  it('does not sell again when the overnight stop has already sold', async () => {
+    const { svc, broker, prisma } = swing(true);
+    await svc.placeEntry(SWING);
+    Object.assign(broker.forever[0], { orderStatus: 'TRADED', averageTradedPrice: 97.5 });
+    const before = orderPosts(broker).length;
+    await svc.placeExit({ signalId: 7, exitPrice: 98 });
+    expect(orderPosts(broker).length).toBe(before);
+    expect(prisma._positions[0]).toMatchObject({ status: 'CLOSED', closeReason: 'SL fired', exitFillPrice: 97.5, realizedPnl: -250 });
+  });
+
+  it('does not sell when the stop cannot be cancelled and its state is not known', async () => {
+    const { svc, broker, prisma, telegram } = swing(true);
+    await svc.placeEntry(SWING);
+    broker.forever.length = 0; // the broker's list no longer shows it
+    broker.delete.mockImplementationOnce(async () => {
+      throw new Error('cancel refused');
+    });
+    const before = orderPosts(broker).length;
+    await svc.placeExit({ signalId: 7, exitPrice: 98 });
+    expect(orderPosts(broker).length).toBe(before);
+    expect(prisma._positions[0].status).toBe('OPEN');
+    expect(telegram.sendAlert).toHaveBeenCalledWith('DHAN: EXIT ABORTED (stop cancel failed)', expect.stringContaining('no end-of-day square-off'));
+  });
+
+  it('says so loudly when the sell is refused, because nothing closes a delivery position at night', async () => {
+    const { svc, broker, prisma, telegram } = swing(true);
+    await svc.placeEntry(SWING);
+    broker.post.mockImplementationOnce(async () => {
+      throw new Error('EDIS authorisation required');
+    });
+    await svc.placeExit({ signalId: 7, exitPrice: 104 });
+    expect(prisma._positions[0].status).toBe('OPEN');
+    expect(telegram.sendAlert).toHaveBeenCalledWith('DHAN: SWING EXIT FAILED', expect.stringContaining('Sell them by hand'));
+  });
+
+  it('announces a delivery position whose stop was refused twice', async () => {
+    const { svc, broker, telegram, prisma } = swing(true, fakeBroker({ fill: 100, foreverStatus: 'REJECTED' }));
+    await svc.placeEntry(SWING);
+    const limits = foreverPosts(broker).map((c) => c.body.price);
+    expect(limits).toEqual([97, 96.05]); // 1% past the trigger, then 2%
+    expect(telegram.sendAlert).toHaveBeenCalledWith('DHAN: POSITION UNPROTECTED', expect.stringContaining('NOT closed at the end of the day'));
+    expect(prisma._positions[0]).toMatchObject({ status: 'OPEN', slOrderId: null });
+  });
+
+  describe('after a restart', () => {
+    const row = {
+      signalId: 7, symbol: 'ZEEL', securityId: '3812', side: 'BUY', qty: 100, simEntryPrice: 100, product: 'CNC',
+      orderId: 'M1', fillPrice: 100, stopPrice: 98, slOrderId: null, status: 'OPEN',
+    };
+    const restart = async (broker: ReturnType<typeof fakeBroker>) => {
+      const built = swing(true, broker);
+      built.prisma._positions.push({ ...row });
+      await (built.svc as any).reconcileOpenPositions();
+      return built.prisma._positions[0].status;
+    };
+
+    it('keeps a position whose shares have moved from the day\'s positions to the holdings', async () => {
+      expect(await restart(fakeBroker({ positions: [], holdings: [{ tradingSymbol: 'ZEEL', totalQty: 100 }] }))).toBe('OPEN');
+    });
+
+    it('keeps it when the holdings cannot be read', async () => {
+      expect(await restart(fakeBroker({ positions: [], holdings: 'unreadable' }))).toBe('OPEN');
+    });
+
+    it('closes it only when neither the positions nor the holdings show the shares', async () => {
+      expect(await restart(fakeBroker({ positions: [], holdings: [{ tradingSymbol: 'INFY', totalQty: 5 }] }))).toBe('CLOSED');
+    });
+  });
+
+  it('only logs in mode log, without asking Dhan about DDPI', async () => {
+    const { svc, broker } = build({ ...SWING_ON, DHAN_TRADING_MODE: 'log' });
+    await svc.placeEntry(SWING);
+    await svc.placeExit({ signalId: 7, exitPrice: 104 });
+    expect(broker.calls).toHaveLength(0);
+  });
+});
+
 describe('protective stop', () => {
   it('retries once with a wider limit, then announces an unprotected position', async () => {
     const { svc, broker, telegram, prisma } = build(LIVE, PROVEN_ON, fakeBroker({ fill: 100, stopStatus: 'REJECTED' }));
@@ -274,6 +445,19 @@ describe('login token', () => {
     expect(await (svc as any).getToken()).toBe('fresh-token');
     expect(broker.calls[0].url).toMatch(/generateAccessToken\?dhanClientId=C1&pin=1234&totp=\d{6}$/);
     expect(prisma.dhanToken.upsert).toHaveBeenCalled();
+  });
+
+  it('keeps the DDPI flag from the login answer, also across a restart', async () => {
+    const { svc, broker, prisma } = build(TOTP_ENV);
+    broker.post.mockImplementationOnce(async () => ({ data: { accessToken: 'fresh-token', givenPowerOfAttorney: true } }));
+    await (svc as any).getToken();
+    expect((await svc.status()).swing).toMatchObject({ enabled: false, ddpi: true });
+
+    const again = build(TOTP_ENV);
+    again.prisma._setToken({ id: 1, token: 'fresh-token', expiresAt: new Date(Date.now() + 3600_000), ddpi: true });
+    await (again.svc as any).getToken();
+    expect((await again.svc.status()).swing.ddpi).toBe(true);
+    expect(prisma.dhanToken.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({ ddpi: true }) }));
   });
 
   it('waits out Dhan’s two-minute limit and alerts once when login fails', async () => {

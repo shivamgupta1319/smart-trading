@@ -16,7 +16,10 @@ brought into this product; its behaviour here is covered by tests with the broke
 - Leave a stop order resting at the broker at the planned stop, confirm the broker accepted
   it, retry once if rejected, and alert if the position ends up unprotected.
 - Exit at market when the paper trade closes, without selling twice if the stop already fired.
-- Close anything still open between 15:12 and 15:20 IST, using the broker's record.
+- Close any intraday position still open between 15:12 and 15:20 IST, using the broker's record.
+- Buy a swing signal for delivery, with a stop that stays at the broker overnight, when
+  `DHAN_SWING_ENABLED` is on and DDPI is active on the account. Built on 2026-12-20 and
+  not yet run against Dhan: see [real-money-trading.md](real-money-trading.md#swing-trades-delivery).
 - Survive a restart: open positions and the daily loss counter are in the database.
 - Stop new entries for the day when the daily loss limit is reached.
 - Keep exiting open positions when entries are switched off.
@@ -25,7 +28,9 @@ brought into this product; its behaviour here is covered by tests with the broke
 
 ## It does not
 
-- **Trade swing signals.** Intraday only. Delivery orders are not built.
+- **Sell short for a swing trade.** Delivery cannot be short, so a swing sell signal is skipped.
+- **Close a swing position at night or after a gap.** If the stock opens more than 1% below
+  the stop, the overnight stop can rest unfilled.
 - **Take partial profits on the real position.** The paper trade books 35% at half-way and
   35% at three-quarters; the real position is held whole until the paper trade fully closes.
   So a real trade's result differs from its paper twin.
