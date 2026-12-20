@@ -186,7 +186,7 @@ describe('the Telegram message after the Friday review', () => {
     const text = formatReviewMessage({
       weekLabel: week,
       status: 'WRITTEN',
-      summary: 'The closed book lost ₹1,940; open trades are <ahead>.\n\nSecond paragraph, not sent.',
+      summary: 'The closed book lost ₹1,940; open trades are <ahead>.\nSecond paragraph, not sent.',
       failure: null,
       proposals: [
         { kind: 'PAUSE', symbol: 'KALYANKJIL', strategyName: 'RVOL_ORB' },

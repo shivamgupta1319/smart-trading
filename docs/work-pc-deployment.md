@@ -70,7 +70,14 @@ docker compose ps                                   # six containers, all Up
 docker logs --tail 30 smart-trading-scanner         # "Done in NNs (387 configs)"; no STALL lines
 docker logs --tail 30 smart-trading-api
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:5173/            # 200  landing page
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:5173/dashboard   # 401  password gate
+```
+
+The pages behind the sign-in can only be checked through the public address. A request to
+`http://localhost:5173/dashboard` on work-pc answers 500, because the shared sign-in refuses
+a request that did not come through it. From any machine:
+
+```bash
+curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' https://trading.pseo.cloud/dashboard   # 302 https://login.pseo.cloud/...
 ```
 
 Things worth knowing when reading the logs:
@@ -94,7 +101,7 @@ Secrets live only in this file. Do not commit it or paste it anywhere.
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_ENABLED` | Alerts |
 | `DB_PORT`, `API_PORT`, `ENGINE_PORT`, `FRONTEND_PORT` | Host ports (5470, 3000, 8000, 5173) |
 | `DATA_SOURCE`, `BROKER`, `DHAN_*`, `UPSTOX_*` | Where prices come from (`yfinance` today) |
-| `AI_ROUTER_KEY` (and optionally `AI_ROUTER_URL`, `AI_ROUTER_MODEL`) | AI analysis through the AI router. Mint the key with `cd ~/workspace/AI-ROUTER/deploy && docker compose exec api node dist/auth/mint-key.js mint smart-trading` |
+| `AI_ROUTER_KEY` (and optionally `AI_ROUTER_URL`, `AI_ROUTER_MODEL`, `AI_ROUTER_JSON_MODEL` for the agent's weekly review) | AI analysis through the AI router. Mint the key with `cd ~/workspace/AI-ROUTER/deploy && docker compose exec api node dist/auth/mint-key.js mint smart-trading` |
 | `FETCH_*` | When the scheduler fetches history |
 
 Trading rules are **not** in `.env`. Fund size, leverage, the risk cap, costs, the cost rule

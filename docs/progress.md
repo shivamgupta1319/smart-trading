@@ -294,9 +294,17 @@ book ahead. Nothing is built.
 
 - [x] Weekly written review with pause proposals and nominations (2026-12-20): Fridays at
   16:05 and on request; an Agent page to read it and accept or refuse each proposal; a
-  short Telegram note. Code checks every proposal before it is stored. Not deployed: apply
-  migration `20261220100000_agent_review` by psql before restarting the API. Not yet seen:
-  a real answer from the AI router (only a stand-in engine was used in testing)
+  short Telegram note. Code checks every proposal before it is stored. Deployed to work-pc
+  on 2026-12-20 (backup `~/backups/smart_trading-pre-agent-20261220.sql.gz`, previous
+  images tagged `pre-agent-20261220`, migration `20261220100000_agent_review` applied)
+- [x] First real review, asked for by hand the same day: no proposals, which is right, but
+  it came from a small model as one block of text and misread the test book. Fixed: the
+  agent's instructions now explain the words in the facts and ask for separate paragraphs
+  (instructions version `2026-12-20.2`), and the router is asked with `auto` instead of the
+  extraction alias. Tried on the same facts, one answer each: `auto` wrote five accurate
+  paragraphs; the two task aliases wrote one block
+- [ ] Not yet seen: the Friday Telegram note (first scheduled review: 25 December 2026,
+  16:05 IST; it runs on any Friday, exchange holiday or not)
 - [ ] Decision record and stamp on every new entry; the agent's book on the Portfolio
 - [ ] Result-date rule in code, with its own stamp. Source tested on 2026-12-20: the NSE
   board-meeting feed, with Yahoo's estimate where NSE has no date yet (figures in the

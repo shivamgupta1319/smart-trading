@@ -54,12 +54,15 @@ def test_the_request_fixes_the_answer_form_and_never_pins_a_model(monkeypatch):
     _route(monkeypatch, handler)
     out = _review()
     assert seen["url"] == "http://router.test/v1/chat/completions"
-    assert seen["body"]["model"] == "task:structured_extract"
+    assert seen["body"]["model"] == "auto"                 # an alias, never a pinned model id
     fmt = seen["body"]["response_format"]
     assert fmt["type"] == "json_schema" and fmt["json_schema"]["strict"] is True
     assert fmt["json_schema"]["schema"]["properties"]["proposals"]["items"]["properties"]["kind"]["enum"] == ["PAUSE", "NOMINATE"]
     assert '"symbol":"IFCI"' in seen["body"]["messages"][1]["content"]      # the facts are sent as given
-    assert "never pick, open, close or resize" in seen["body"]["messages"][0]["content"]
+    system = seen["body"]["messages"][0]["content"]
+    assert "never pick, open, close or resize" in system
+    assert "testBook: closed trades of pairs that were PAUSED" in system      # the words are explained
+    assert "nothing to do with real\n  money" in system
     assert out == {"status": "ok", **GOOD, "model": "mistral:large", "promptVersion": agent_review.PROMPT_VERSION}
 
 

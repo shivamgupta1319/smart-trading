@@ -13,8 +13,11 @@ Settings (environment):
                    free model ids die without notice, and the router exists to absorb that.
   AI_ROUTER_TIMEOUT_S  how long to wait for an answer.
   AI_ROUTER_JSON_MODEL  the alias used when the answer must be a fixed form (ask_json).
-                   Default "task:structured_extract": the router checks the answer against
-                   the form and gives valid JSON or an error, never unchecked output.
+                   Default "auto". The router checks the answer against the form whichever
+                   alias is used and gives valid JSON or an error. Tried on the live facts
+                   on 2026-12-20, one answer each: "task:structured_extract" (an 8b model)
+                   and "task:reasoning" (a flash-lite model) each wrote one block of text
+                   and the first misread the figures; "auto" wrote the review asked for.
 """
 from __future__ import annotations
 
@@ -55,7 +58,7 @@ class AIClient:
         self.base_url = os.getenv("AI_ROUTER_URL", "http://172.17.0.1:8771/v1").rstrip("/")
         self.key = os.getenv("AI_ROUTER_KEY", "")
         self.model = os.getenv("AI_ROUTER_MODEL", "auto")
-        self.json_model = os.getenv("AI_ROUTER_JSON_MODEL", "task:structured_extract")
+        self.json_model = os.getenv("AI_ROUTER_JSON_MODEL", "auto")
         try:
             self.timeout = float(os.getenv("AI_ROUTER_TIMEOUT_S", "75"))
         except ValueError:

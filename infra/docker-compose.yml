@@ -78,6 +78,7 @@ services:
       AI_ROUTER_URL: ${AI_ROUTER_URL:-http://172.17.0.1:8771/v1}
       AI_ROUTER_KEY: ${AI_ROUTER_KEY:-}
       AI_ROUTER_MODEL: ${AI_ROUTER_MODEL:-auto}
+      AI_ROUTER_JSON_MODEL: ${AI_ROUTER_JSON_MODEL:-auto}
       API_KEY: ${API_KEY}
       CORS_ORIGINS: "${CORS_ORIGINS:-http://localhost:5173,https://trading.pseo.cloud}"
       # Auto-select persistent denylist (strategies / SYMBOL|STRATEGY cells never re-promoted).

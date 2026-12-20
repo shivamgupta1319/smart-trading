@@ -14,7 +14,7 @@ import json
 
 from ai_client import llm
 
-PROMPT_VERSION = "2026-12-20.1"
+PROMPT_VERSION = "2026-12-20.2"
 MAX_PROPOSALS = 5
 SUMMARY_MAX = 4000
 REASON_MAX = 600
@@ -36,9 +36,25 @@ Rules for you:
   result alone looks worse than the book is.
 - At most {MAX_PROPOSALS} proposals. Each names a pair by its "id" from the facts and gives
   the reason in one or two sentences with the figures you relied on.
-- "summary" is three to six short paragraphs of plain text, no markdown, no headings.
+- "summary" is three to six short paragraphs of plain text, two to four sentences each,
+  with an empty line between paragraphs. No markdown, no headings, no lists.
   Say what happened this week, what the record shows so far and what is still unknown.
-- Money is in rupees. R is a trade's result divided by the rupees it risked."""
+- Round money to whole rupees. Do not explain these rules or the words below back to the
+  owner; he knows them.
+
+What the words in the facts mean:
+- Paper trading: no real money is used anywhere in these facts.
+- Pair: one stock with one strategy. Its status is TESTING (still collecting trades),
+  PROVEN (enough trades and profitable in both halves) or PAUSED.
+- mainBook: closed trades of pairs that were TESTING or PROVEN when the trade opened.
+- testBook: closed trades of pairs that were PAUSED when the trade opened. A paused pair
+  keeps paper trading there until it earns its way back. It has nothing to do with real
+  money. It is empty until a paused pair closes a trade.
+- openTrades.unrealised: what the open trades are worth at the latest prices.
+- R: a trade's result divided by the rupees it risked. avgR −1 means a full stop each time.
+- switchBook: the main book split by what a market-condition table said at entry.
+- backtestAvgR: what the pair's backtest promised. It has not predicted live results.
+- Money is in rupees."""
 
 SCHEMA = {
     "type": "object",

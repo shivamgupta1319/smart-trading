@@ -160,9 +160,12 @@ function ReviewBody({
   return (
     <>
       <div className="ag-summary">
-        {(review.summary ?? '').split(/\n\s*\n/).map((para, i) => (
-          <p key={i}>{para}</p>
-        ))}
+        {(review.summary ?? '')
+          .split(/\n+/)
+          .filter((para) => para.trim())
+          .map((para, i) => (
+            <p key={i}>{para}</p>
+          ))}
       </div>
       <h3 className="ag-h3">Proposals</h3>
       {review.proposals.length === 0 ? (
