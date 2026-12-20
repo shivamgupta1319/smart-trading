@@ -388,6 +388,11 @@ CREATE TABLE IF NOT EXISTS "ResultDateCheck" (
 );
 ALTER TABLE "Trade" ADD COLUMN IF NOT EXISTS "nearResults" BOOLEAN;
 
+-- Real money for swing trades: a delivery (CNC) position beside the intraday ones, and
+-- the account's DDPI flag kept with the login token. Safe to run twice.
+ALTER TABLE "DhanPosition" ADD COLUMN IF NOT EXISTS "product" TEXT NOT NULL DEFAULT 'INTRADAY';
+ALTER TABLE "DhanToken" ADD COLUMN IF NOT EXISTS "ddpi" BOOLEAN;
+
 -- At most one ACTIVE signal per cell. This is the real guard behind the API's
 -- duplicate check (a partial unique index, not expressible in schema.prisma).
 CREATE UNIQUE INDEX IF NOT EXISTS "LiveSignal_active_unique"

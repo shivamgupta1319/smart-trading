@@ -60,6 +60,8 @@ services:
       DHAN_MAX_ORDERS_PER_DAY: ${DHAN_MAX_ORDERS_PER_DAY:-}
       DHAN_MAX_DAILY_LOSS: ${DHAN_MAX_DAILY_LOSS:-}
       DHAN_SL_LIMIT_BUFFER_PCT: ${DHAN_SL_LIMIT_BUFFER_PCT:-}
+      DHAN_SWING_ENABLED: ${DHAN_SWING_ENABLED:-false}
+      DHAN_SWING_STOP_BUFFER_PCT: ${DHAN_SWING_STOP_BUFFER_PCT:-}
     depends_on:
       postgres:
         condition: service_healthy

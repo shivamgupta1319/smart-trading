@@ -16,8 +16,10 @@ cannot do.
    positive in both halves.
 3. You have **switched the cell on** yourself.
 4. The stock has its Dhan security id saved.
-5. The signal is intraday. Swing signals are never traded with real money.
-6. Today's limits are not used up (orders per day, daily loss).
+5. Today's limits are not used up (orders per day, daily loss).
+6. For a swing signal only (any hold longer than a day), three more:
+   `DHAN_SWING_ENABLED` is `true` (default `false`), the signal is a buy, and DDPI is
+   active on the Dhan account. See [Swing trades](#swing-trades-delivery).
 
 A cell that stops being PROVEN stops opening real trades straight away. You do not need to
 switch it off.
@@ -53,6 +55,10 @@ Defaults follow the paper book, so a real trade is sized like its paper twin.
 | `DHAN_MAX_ORDERS_PER_DAY` | 20 | Entries per day, all cells together |
 | `DHAN_MAX_DAILY_LOSS` | 600 | Realised loss in a day that stops new entries |
 | `DHAN_SL_LIMIT_BUFFER_PCT` | 0.0015 | How far past the trigger the broker stop's limit sits |
+| `DHAN_SWING_ENABLED` | false | Allows real swing (delivery) entries |
+| `DHAN_SWING_STOP_BUFFER_PCT` | 0.01 | The same for a swing trade's overnight stop |
+
+A swing order uses no leverage: its position value is `DHAN_MAX_NOTIONAL` itself.
 
 Quantity is the smallest of: risk limit ÷ distance to the stop, position value ÷ price, and
 the share limit. If you fund the account with a different amount per cell, change
@@ -104,10 +110,53 @@ exited.
   also fails, sends the Telegram alert `POSITION UNPROTECTED`.
 - **Exit:** when the paper trade closes, the app cancels the resting stop and sends a market
   exit. If the resting stop has already fired, it does not sell again.
-- **15:12–15:20 IST:** any real position still open is closed, working from the broker's own
+- **15:12–15:20 IST:** any real intraday position still open is closed, working from the broker's own
   record of what is held. This runs before Dhan's own forced close, which costs extra.
 - **After a restart:** open positions are reloaded from the database and checked against the
   broker.
+
+## Swing trades (delivery)
+
+Built on 2026-12-20 and **not yet run against Dhan**, not even its sandbox. The tests use a
+stand-in broker. Run the steps under "Before the first real swing trade" first.
+
+How a swing trade differs from an intraday one:
+
+| | Intraday | Swing |
+|---|---|---|
+| Dhan product | `INTRADAY` | `CNC` (delivery) |
+| Side | Buy or sell | Buy only: delivery cannot be short |
+| Position value | ₹10,000 × 5 | ₹10,000 |
+| Stop at the broker | A day stop order | A Forever order, which stays at the broker across days |
+| 15:12 close | Closed | Left alone |
+| After a restart | Checked against the day's positions | Checked against the day's positions and the holdings |
+
+- **DDPI.** Selling delivery shares needs either DDPI on the account or a T-PIN typed by you
+  for each sale. The app cannot type a T-PIN, so without DDPI neither the exit nor the
+  overnight stop could sell. Dhan's login answer says whether DDPI is active; the app reads
+  it and refuses a swing entry unless it says yes. `GET /api/dhan/status` shows it under
+  `swing.ddpi`. A token pasted into `DHAN_ACCESS_TOKEN` carries no such answer, so swing
+  needs the TOTP login.
+- **The overnight stop** is a limit order that is sent when the price trades at the stop.
+  Its limit sits 1% below the stop. If the stock opens more than 1% below the stop, the
+  order rests unfilled and the position stays open: watch for it after a gap down.
+- **Nothing closes a swing position at night.** If its sell is refused you get the alert
+  `SWING EXIT FAILED`, and the shares stay held with no stop until you act.
+
+### Before the first real swing trade
+
+1. Activate DDPI on the Dhan account, then check `swing.ddpi` is `true` in
+   `GET /api/dhan/status` after the next login.
+2. Set `DHAN_SWING_ENABLED=true` with `DHAN_TRADING_MODE=log` and read a few days of
+   `INTENDED ENTRY … CNC` lines.
+3. Run one buy and one sell in `sandbox`. These were taken from Dhan's documentation and
+   its own Python client, and have not been seen working:
+   - the Forever order is accepted for shares bought the same day;
+   - its status reads `CONFIRM` while resting and `TRADED` after it has sold;
+   - the holdings answer when the account holds nothing (the app treats an error there as
+     "not known" and keeps the position open).
+4. Go `live` with one cell and the smallest size, and check the Forever order in the Dhan
+   app after the entry.
 
 ## Telegram alerts to act on
 
@@ -115,6 +164,7 @@ exited.
 |---|---|
 | `POSITION UNPROTECTED` | A real position has no stop at the broker. Watch it or close it by hand. |
 | `EXIT ABORTED (stop cancel failed)` | The app could not confirm the stop was cancelled, so it did not sell. Check the position at the broker. |
+| `SWING EXIT FAILED` | The sell of a swing position was refused and its stop is already cancelled. Sell the shares by hand. |
 | `could not log in` | Token generation failed. No real order, including exits, can be placed until it works. Check the PIN, the TOTP seed and the proxy. |
 | `daily loss limit reached` | No more entries today. Nothing to do unless a position is open. |
 | `open position while entries are off` | The mode is off but a real position exists. It will still be exited. |
