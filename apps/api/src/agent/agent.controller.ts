@@ -19,6 +19,14 @@ export class AgentController {
     return this.agent.one(id);
   }
 
+  /** The agent's verdicts on new entries, newest first. */
+  @Get('decisions')
+  decisions(@Query('limit') limit?: string) {
+    const n = limit === undefined ? 50 : Number.parseInt(limit, 10);
+    if (!Number.isInteger(n) || n < 1) throw new BadRequestException('limit must be a whole number above 0');
+    return this.agent.decisions(n);
+  }
+
   /** Start a review now. Answers at once; read `GET reviews` for the result. */
   @Post('reviews/run')
   run() {

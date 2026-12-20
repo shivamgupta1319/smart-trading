@@ -17,6 +17,15 @@ import {
   readEngineAnswer,
   reviewDue,
 } from './agent-review';
+import {
+  checkable,
+  ENTRY_CHECKS_PER_TICK,
+  ENTRY_SWEEP_MS,
+  formatVetoMessage,
+  readEntryAnswer,
+  stampFor,
+  type EntryDecision,
+} from './agent-entry';
 
 export type ReviewTrigger = 'SCHEDULED' | 'MANUAL';
 export type OwnerDecision = 'ACCEPTED' | 'REFUSED';
@@ -24,6 +33,7 @@ export type OwnerDecision = 'ACCEPTED' | 'REFUSED';
 /** A review still WRITING after this long was cut off (a restart); it is closed as not written. */
 const WRITING_LIMIT_MS = 10 * 60_000;
 const ENGINE_TIMEOUT_MS = 150_000;
+const ENTRY_TIMEOUT_MS = 100_000;
 
 /**
  * The supervisor agent's weekly review (docs/decisions/0001-ai-supervisor-agent.md).
@@ -52,8 +62,9 @@ export class AgentService implements OnModuleInit {
     this.closeCutOff().catch((e) => this.logger.error(`closing cut-off reviews failed: ${msg(e)}`));
     setInterval(() => {
       this.tick().catch((e) => this.logger.error(`agent review tick failed: ${msg(e)}`));
+      this.checkEntries().catch((e) => this.logger.error(`agent entry check failed: ${msg(e)}`));
     }, 60_000);
-    this.logger.log('Agent weekly review scheduler started (Friday 16:05 IST)');
+    this.logger.log('Agent started: weekly review (Friday 16:05 IST) and a check of each new entry');
   }
 
   /** The scheduled review, once per week: claimed in SentDigest so a restart never repeats it. */
@@ -191,6 +202,140 @@ export class AgentService implements OnModuleInit {
     ]);
     await this.tell(trigger, now, { status: 'WRITTEN', summary: answer.summary, failure: null, proposals: kept });
     this.logger.log(`agent review ${id} written by ${answer.model ?? 'an unnamed model'}: ${kept.length} proposals, ${dropped.length} refused by the checks`);
+  }
+
+  private checkingEntries = false;
+
+  /**
+   * Give every new trade the agent's verdict. Runs each minute: trades younger than ten
+   * minutes and still open are sent to the engine, a few per run; older ones without a
+   * verdict get a "no opinion" row, so the record has one row per trade. The verdict is
+   * stamped on the trade and never changed. Nothing is blocked.
+   */
+  async checkEntries(now: Date = new Date()): Promise<{ checked: number; noOpinion: number }> {
+    if (this.checkingEntries) return { checked: 0, noOpinion: 0 };
+    this.checkingEntries = true;
+    try {
+      const recent = await this.prisma.trade.findMany({
+        where: { createdAt: { gte: new Date(now.getTime() - ENTRY_SWEEP_MS) } },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true, signalId: true, symbol: true, strategyName: true, signalType: true, holdDuration: true,
+          entryPrice: true, regimeAtEntry: true, vixAtEntry: true, status: true, createdAt: true, entryTime: true,
+        },
+      });
+      if (recent.length === 0) return { checked: 0, noOpinion: 0 };
+      const done = new Set(
+        (
+          await this.prisma.agentDecision.findMany({
+            where: { tradeId: { in: recent.map((t) => t.id) } },
+            select: { tradeId: true },
+          })
+        ).map((d) => d.tradeId),
+      );
+      let checked = 0;
+      let noOpinion = 0;
+      for (const trade of recent.filter((t) => !done.has(t.id))) {
+        const can = checkable(trade, new Date());
+        if (!can.ok) {
+          await this.storeDecision(trade, { verdict: 'NO_OPINION', category: null, reason: can.reason, model: null, promptVersion: null, headlines: [] });
+          noOpinion += 1;
+          continue;
+        }
+        if (checked >= ENTRY_CHECKS_PER_TICK) continue; // the next run takes it, while it is still young
+        checked += 1;
+        const company = await this.prisma.nseStock.findUnique({ where: { symbol: trade.symbol }, select: { companyName: true } });
+        let body: unknown;
+        try {
+          const res = await axios.post(
+            `${process.env.ENGINE_URL || 'http://localhost:8000'}/api/engine/agent/entry-check`,
+            {
+              trade: {
+                symbol: trade.symbol,
+                strategy: trade.strategyName,
+                side: trade.signalType,
+                holdDuration: trade.holdDuration,
+                entryPrice: toNum(trade.entryPrice),
+                marketRegime: trade.regimeAtEntry ?? undefined,
+                indiaVix: trade.vixAtEntry ?? undefined,
+              },
+              company: company?.companyName,
+            },
+            { timeout: ENTRY_TIMEOUT_MS, headers: process.env.API_KEY ? { 'x-api-key': process.env.API_KEY } : {} },
+          );
+          body = res.data;
+        } catch (e: unknown) {
+          this.logger.warn(`agent entry check for trade ${trade.id}: engine call failed: ${msg(e)}`);
+          body = { status: 'unavailable', reason: 'The engine did not answer.' };
+        }
+        const decision = readEntryAnswer(body);
+        const stored = await this.storeDecision(trade, decision);
+        if (stored && decision.verdict === 'VETO') {
+          this.logger.warn(`agent veto: ${trade.signalType} ${trade.symbol} ${trade.strategyName}. ${decision.reason}`);
+          await this.telegram
+            .sendText(formatVetoMessage({ symbol: trade.symbol, strategyName: trade.strategyName, signalType: trade.signalType, reason: decision.reason }))
+            .catch(() => false);
+        }
+      }
+      return { checked, noOpinion };
+    } finally {
+      this.checkingEntries = false;
+    }
+  }
+
+  /** One row per trade and the stamp on the trade, together. False if a row already existed. */
+  private async storeDecision(
+    trade: { id: number; signalId: number; symbol: string; strategyName: string; entryTime: Date },
+    d: EntryDecision,
+  ): Promise<boolean> {
+    try {
+      await this.prisma.$transaction([
+        this.prisma.agentDecision.create({
+          data: {
+            tradeId: trade.id,
+            signalId: trade.signalId,
+            symbol: trade.symbol,
+            strategyName: trade.strategyName,
+            verdict: d.verdict,
+            category: d.category,
+            reason: d.reason,
+            model: d.model,
+            promptVersion: d.promptVersion,
+            inputs: asJson({ headlines: d.headlines }),
+            tradeOpenedAt: trade.entryTime,
+          },
+        }),
+        this.prisma.trade.update({ where: { id: trade.id }, data: { agentApproved: stampFor(d.verdict) } }),
+      ]);
+      return true;
+    } catch (e: unknown) {
+      if (typeof e === 'object' && e && (e as { code?: string }).code === 'P2002') return false; // already decided
+      throw e;
+    }
+  }
+
+  /** The latest verdicts, newest first, with how each trade ended if it has. */
+  async decisions(limit = 50) {
+    const rows = await this.prisma.agentDecision.findMany({
+      orderBy: { id: 'desc' },
+      take: Math.min(Math.max(limit, 1), 200),
+    });
+    const trades = await this.prisma.trade.findMany({
+      where: { id: { in: rows.map((r) => r.tradeId) } },
+      select: { id: true, signalType: true, status: true, pnl: true, riskAmount: true },
+    });
+    const byId = new Map(trades.map((t) => [t.id, t]));
+    return rows.map((r) => {
+      const t = byId.get(r.tradeId);
+      const risk = t ? toNum(t.riskAmount) : 0;
+      return {
+        ...r,
+        signalType: t?.signalType ?? null,
+        tradeStatus: t?.status ?? null,
+        pnl: t && t.status === 'CLOSED' ? toNum(t.pnl) : null,
+        r: t && t.status === 'CLOSED' && risk > 0 ? toNum(t.pnl) / risk : null,
+      };
+    });
   }
 
   /** The Telegram message for a Friday review. Never throws: the review is stored either way. */
