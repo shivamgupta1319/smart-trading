@@ -168,8 +168,34 @@ It is not part of this decision. It needs:
   as the source, read once a day, with Yahoo's estimate only where NSE has none. Still to
   check: whether NSE answers from work-pc.
 - How many calls a day the AI router can give this app.
-- Build order. The weekly review is built (2026-12-20). Next: the entry stamp and the
-  agent's book, then the result-date rule, then the random-veto comparison.
+- Whether NSE's feed answers from work-pc (it did from the development PC).
+- Real money for swing trades has not been run against Dhan, and needs DDPI on the account.
+
+## As built (2026-12-20)
+
+All four parts are built. Where the build differs from the text above, this section holds.
+
+- **The verdict comes after the entry, not before it.** The rules open the trade; within
+  ten minutes the agent is shown the stock's headlines of the last three days and answers
+  ALLOW or VETO with a category and a reason. No headlines, no answer or a late check is
+  NO_OPINION. For a paper book this is the same measurement. A veto that stops a real
+  order needs the check in front of the order; that is not built and is to be decided
+  when the gates are met.
+- **Trades on pairs the agent proposed to pause** are left out of its book for 56 days
+  from the proposal, whatever the owner answered.
+- **Result dates:** NSE's board-meeting feed once a day, Yahoo's estimate only where NSE
+  has no date ahead. "Near results" is from one day after the results to three days before
+  them, in calendar days. The stamp is "not known" when the dates are older than a week.
+- **The books** count trades opened since the agent's first verdict that belong to the main
+  book, plus trades on pairs it proposed to pause. Closed trades after costs, open trades
+  at today's prices before exit costs.
+- **Random comparison:** 1,000 books, each leaving out as many trades as the agent did,
+  picked at random with a fixed seed. A tie counts as not ahead.
+- **Gate 3, plain book in profit,** is judged on closed trades after costs over the same
+  period.
+- **Swing real money:** delivery orders, buys only, a Forever order as the overnight stop,
+  refused unless DDPI is active. Behind `DHAN_SWING_ENABLED`, off. Tested with a stand-in
+  broker only.
 
 ## Decisions since
 

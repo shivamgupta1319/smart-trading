@@ -290,7 +290,7 @@ The decision and its reasons are in
 agent checks each new entry against the news and writes a weekly review; it can only veto,
 propose a pause or nominate a pair, never open a trade; its vetoes are stamped on the trade
 and nothing is blocked; real money only after three months and 50 vetoed trades with its
-book ahead. Nothing is built.
+book ahead.
 
 - [x] Weekly written review with pause proposals and nominations (2026-12-20): Fridays at
   16:05 and on request; an Agent page to read it and accept or refuse each proposal; a
@@ -305,10 +305,22 @@ book ahead. Nothing is built.
   paragraphs; the two task aliases wrote one block
 - [ ] Not yet seen: the Friday Telegram note (first scheduled review: 25 December 2026,
   16:05 IST; it runs on any Friday, exchange holiday or not)
-- [ ] Decision record and stamp on every new entry; the agent's book on the Portfolio
-- [ ] Result-date rule in code, with its own stamp. Source tested on 2026-12-20: the NSE
-  board-meeting feed, with Yahoo's estimate where NSE has no date yet (figures in the
-  decision record). Still to check that NSE answers from work-pc
-- [ ] Comparison with random-veto books
-- [ ] Real money for swing trades (delivery orders, overnight stops); needed before the
-  agent's record can lead to real money
+- [x] Decision record and stamp on every new entry (built 2026-12-20, PR #67): within ten
+  minutes of an entry the agent reads the stock's headlines of the last three days and
+  answers allow or veto with a reason; no headlines or no answer is "no opinion". The
+  verdict is stamped on the trade; nothing is blocked
+- [x] Result-date rule in code, with its own stamp (PR #68): dates read daily from the NSE
+  board-meeting feed, Yahoo's estimate where NSE has no date yet; each trade is stamped
+  "entered near results" (three days ahead, one day behind) or "not known"
+- [x] The agent's book, the comparison with 1,000 random-veto books and the five gates, on
+  the Agent page (PR #69). It is on the Agent page, not the Portfolio
+- [x] Real money for swing trades (PR #70): delivery orders with a Forever order as the
+  overnight stop, behind `DHAN_SWING_ENABLED` (off). Tested with a stand-in broker only
+- [ ] Merge and deploy PRs #67 to #70 (four migrations dated 2026-12-20, by psql)
+- [ ] After the deploy: NSE answers from work-pc (scheduler log line "Result dates");
+  a real verdict on a real entry; the record section with real trades
+- [ ] Before any real swing trade: DDPI on the Dhan account, then the sandbox checks listed
+  in [real-money-trading.md](real-money-trading.md#swing-trades-delivery)
+- [ ] Not built: a check BEFORE the order. The verdict comes after the entry, which is
+  enough for a paper book. Letting a veto stop a real order needs the check moved in
+  front of the order, and is a decision for when the gates are met

@@ -141,6 +141,18 @@ first: a pause needs five closed trades on the pair, a nomination needs a Proven
 there are five proposals at most. "Write a review now" asks for one outside the Friday
 schedule. If the AI does not answer, the page says so and gives the reason.
 
+The same page has **the agent's record**. Within ten minutes of every new trade the agent
+reads the stock's headlines of the last three days and says whether it would have skipped
+the trade, with its reason. Nothing is blocked. The record sets three books side by side,
+over the trades opened since its first verdict: the plain book (every trade), the agent's
+book (without the trades it would skip and without trades on pairs it proposed to pause)
+and the result-date rule's book (without trades entered from one day after a company's
+results to three days before them). Closed trades count after costs, open trades at today's
+prices. "What was left out" shows how the skipped trades ended: if they lost, skipping them
+was right. "Before real money" lists the five conditions the agent must meet and where each
+stands; one of them compares the agent with 1,000 books that skip the same number of trades
+at random. "The latest verdicts" lists each verdict with its reason.
+
 **Indexes.** The Indian indexes and sectors, the main markets of the United States,
 Europe and Asia, and oil, gold, the rupee and the US 10-year yield. Each row gives the last
 value, the change over a day, a week, a month and a year, and how far it is below its
@@ -235,9 +247,10 @@ flatters them. None passes the strictest luck test yet. See [strategies.md](stra
   strategy"), marks every new trade with what those rules say, and shows a
   "Switch-approved" total on the Portfolio beside the main book. The rules take control only
   if that total stays ahead.
-- It does not trade swing signals with real money.
-- The agent does not yet check each new trade against the news, and it has no book of its
-  own yet. Those are the next steps of the plan in `docs/decisions/0001-ai-supervisor-agent.md`.
+- Real money for swing signals is built but switched off, and has not been run against
+  Dhan yet (`docs/real-money-trading.md`).
+- The agent's verdict comes after the trade is opened, so it cannot stop a trade. That is
+  enough to judge it on paper. Its record needs three months before it means anything.
 - It checks open trades about every 100 seconds, so a stop can be noticed after the
   price has moved past it. The loss is then booked at the worse price.
 - Prices come from a free source that can be late or briefly unavailable.
