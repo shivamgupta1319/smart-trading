@@ -271,5 +271,21 @@ Found on the way, not fixed:
   the 56 open trades are one share. The paper book measures; it cannot earn. Money follows
   only pairs that reach Proven.
 - A later idea from the owner: an AI agent that supervises the rule system (reviews, pauses,
-  vetoes on news) with its own paper book, and real money only after it proves itself. Not
-  designed yet.
+  vetoes on news) with its own paper book, and real money only after it proves itself.
+  Designed and decided the same day; see below.
+
+## AI supervisor agent: design decided, 2026-12-18
+
+The decision and its reasons are in
+[decisions/0001-ai-supervisor-agent.md](decisions/0001-ai-supervisor-agent.md). In short: the
+agent checks each new entry against the news and writes a weekly review; it can only veto,
+propose a pause or nominate a pair, never open a trade; its vetoes are stamped on the trade
+and nothing is blocked; real money only after three months and 50 vetoed trades with its
+book ahead. Nothing is built.
+
+- [ ] Weekly written review with pause proposals and nominations
+- [ ] Decision record and stamp on every new entry; the agent's book on the Portfolio
+- [ ] Result-date rule in code, with its own stamp (a source for result dates is needed)
+- [ ] Comparison with random-veto books
+- [ ] Real money for swing trades (delivery orders, overnight stops); needed before the
+  agent's record can lead to real money
