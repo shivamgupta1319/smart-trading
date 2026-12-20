@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Smart Trader: a paper-trading lab for NSE that books every trade after real costs</title>
-<meta name="description" content="Smart Trader runs 28 trading strategies on Indian stocks with pretend money, books every trade after brokerage, taxes and slippage, and keeps score of which stock-and-strategy pairs actually earn. Real money is built in, behind six locks, and switched off.">
+<meta name="description" content="Smart Trader runs 28 trading strategies on Indian stocks with pretend money, books every trade after brokerage, taxes and slippage, and keeps score of which stock-and-strategy pairs actually earn. An AI agent reviews the book and is scored the same way. Real money is built in and switched off.">
 <link rel="canonical" href="https://trading.pseo.cloud/">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://trading.pseo.cloud/">
@@ -55,7 +55,7 @@ header.top { position: sticky; top: 0; z-index: 5; background: rgba(20, 18, 15, 
 .brand { display: inline-flex; align-items: center; gap: 0.55rem; margin-right: auto; min-height: 44px; font: 700 1.0625rem/1 var(--display); text-decoration: none; }
 .brand svg { width: 1.6rem; height: 1.6rem; }
 .top nav { display: none; }
-.top nav a { color: var(--dim); text-decoration: none; padding: 0 0.6rem; min-height: 44px; display: inline-flex; align-items: center; }
+.top nav a { color: var(--dim); text-decoration: none; white-space: nowrap; padding: 0 0.6rem; min-height: 44px; display: inline-flex; align-items: center; }
 .top nav a:hover { color: var(--text); }
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 44px; padding: 0 1rem; border-radius: 6px; font: 600 0.9375rem/1 var(--body); text-decoration: none; white-space: nowrap; }
 .btn-solid { background: var(--text); color: var(--bg); }
@@ -141,6 +141,11 @@ ol.locks li { counter-increment: k; display: grid; grid-template-columns: 2rem m
 ol.locks li::before { content: counter(k); font: 500 0.875rem/1 var(--mono); color: var(--mute); }
 ol.locks li.now { border-color: var(--line-2); }
 ol.locks li.now strong { color: var(--text); }
+h3.sub.gap { margin-top: 2.5rem; }
+/* the agent's five conditions: what is asked, and where it stands */
+.gates { margin: 1rem 0 0; padding: 0; list-style: none; display: grid; border-top: 1px solid var(--line); max-width: 46rem; }
+.gates li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.25rem 1.25rem; align-items: baseline; padding: 0.8rem 0; border-bottom: 1px solid var(--line); }
+.gates .state { font: 500 0.8125rem/1.6 var(--mono); color: var(--mute); white-space: nowrap; }
 .after-locks { margin: 1.25rem 0 0; max-width: var(--measure); color: var(--dim); }
 
 .two { display: grid; gap: 2.5rem; margin-top: 1.75rem; }
@@ -166,13 +171,16 @@ footer .links a { display: inline-flex; align-items: center; min-height: 44px; c
 }
 @media (min-width: 48rem) {
   .wrap { padding: 0 2rem; }
-  .top nav { display: flex; }
   .hero { padding-top: 2.75rem; }
   .ledger > div { grid-template-columns: 14rem minmax(0, 1fr); column-gap: 2rem; }
   .ledger h3 { grid-row: span 2; }
   .defs { grid-template-columns: 1fr 1fr; column-gap: 3rem; }
   .two { grid-template-columns: 1fr 1fr; gap: 3rem; }
   .chart { padding: 1.4rem 1.5rem 1.25rem; }
+}
+/* five links need more room than a tablet in portrait has */
+@media (min-width: 58rem) {
+  .top nav { display: flex; }
 }
 @media (min-width: 64rem) {
   .hero { grid-template-columns: minmax(0, 1fr) 22rem; align-items: end; column-gap: 3.5rem; }
@@ -198,6 +206,7 @@ footer .links a { display: inline-flex; align-items: center; min-height: 44px; c
       <a href="#rebuilt">Why it changed</a>
       <a href="#how">How it works</a>
       <a href="#evidence">Evidence</a>
+      <a href="#agent">The agent</a>
       <a href="#money">Real money</a>
     </nav>
     <a class="btn btn-line" href="/dashboard">Sign in</a>
@@ -211,7 +220,7 @@ footer .links a { display: inline-flex; align-items: center; min-height: 44px; c
       <div>
         <p class="kicker">Paper-trading lab, NSE</p>
         <h1 id="title">Every trade booked after real costs. Most strategies don't survive it.</h1>
-        <p class="lede">Smart Trader runs 28 trading strategies on Indian stocks with pretend money. It books each trade with brokerage, taxes and slippage, measures it against the rupees it risked, and keeps score of which stock-and-strategy pairs actually earn.</p>
+        <p class="lede">Smart Trader runs 28 trading strategies on Indian stocks with pretend money. It books each trade with brokerage, taxes and slippage, measures it against the rupees it risked, and keeps score of which stock-and-strategy pairs actually earn. An AI agent now reviews the book every week and gives a verdict on each new trade. It is scored the same way.</p>
         <div class="cta">
           <a class="btn btn-solid" href="#evidence">See the evidence</a>
           <a class="btn btn-line" href="/dashboard">Sign in to the app
@@ -283,7 +292,7 @@ footer .links a { display: inline-flex; align-items: center; min-height: 44px; c
         </div>
         <div>
           <dt>A backtest only gets a pair in the door</dt>
-          <dd>Today's roster is 359 pairs on 187 stocks: liquid NIFTY 500 names for swing, a measured list of 38 fast-moving stocks for intraday. Only its own paper trades keep a pair there.</dd>
+          <dd>Today's roster is 430 pairs on 205 stocks: liquid NIFTY 500 names for swing, a measured list of 38 fast-moving stocks for intraday. Only its own paper trades keep a pair there.</dd>
         </div>
         <div>
           <dt>Telegram keeps the owner informed</dt>
@@ -315,18 +324,50 @@ footer .links a { display: inline-flex; align-items: center; min-height: 44px; c
       </div>
     </section>
 
+    <section class="part" id="agent" aria-labelledby="agent-title">
+      <h2 class="h" id="agent-title">An AI reads the book. It is on trial too.</h2>
+      <p class="intro">Since December 2026 an AI agent supervises the rule system. It does not pick trades: the rules still open every one. It is judged the way the strategies are, on a paper record, before it is trusted with anything.</p>
+      <dl class="defs">
+        <div>
+          <dt>A verdict on every new trade</dt>
+          <dd>Within ten minutes of an entry the agent reads the last three days of news on that stock and says whether it would have skipped the trade, with its reason in writing. Nothing is blocked. The verdict is stamped on the trade and never changed.</dd>
+        </div>
+        <div>
+          <dt>A written review every Friday</dt>
+          <dd>It is given the week's figures and writes what it sees. It may propose pausing a pair or nominate a Proven pair for real money. Code checks each proposal first, and nothing changes until the owner accepts it.</dd>
+        </div>
+        <div>
+          <dt>What it cannot do</dt>
+          <dd>Open or close a trade, change a size, or change a limit. The loss limits and the kill switch are in code and stay there. If the AI does not answer, the trade goes ahead on the rules.</dd>
+        </div>
+        <div>
+          <dt>Scored against a rule and against chance</dt>
+          <dd>Its book is every trade minus the ones it would have skipped. That is set beside the plain book, beside a plain rule that skips trades near a company's results, and beside 1,000 books that skip the same number of trades at random.</dd>
+        </div>
+      </dl>
+      <h3 class="sub gap">Five conditions before it counts for real money</h3>
+      <ul class="gates">
+        <li><span>Three months of verdicts</span><span class="state">not yet</span></li>
+        <li><span>50 of the trades it would have skipped have closed</span><span class="state">not yet</span></li>
+        <li><span>Its book is ahead of the plain book</span><span class="state">not yet</span></li>
+        <li><span>Its book is ahead of 90% of the random books</span><span class="state">not yet</span></li>
+        <li><span>The plain book is in profit after costs</span><span class="state">not yet</span></li>
+      </ul>
+      <p class="after-locks">The record began on 20 December 2026, so none of these can be met before late March 2027. The agent runs on free-tier models through a router I run myself, and each verdict records the model that gave it.</p>
+    </section>
+
     <section class="part" id="money" aria-labelledby="money-title">
-      <h2 class="h" id="money-title">Real money: six locks, all of them needed</h2>
+      <h2 class="h" id="money-title">Real money: five locks, and three more for swing trades</h2>
       <p class="intro">The app can place real orders at the Dhan broker. It does so only when every one of these is true, and today the first one isn't.</p>
       <ol class="locks">
         <li class="now"><span><strong>The trading mode is set to live.</strong> It is off by default, and off now.</span></li>
         <li><span>The cell is Proven: 40+ paper trades, profitable after costs, positive in both halves.</span></li>
         <li><span>The owner has switched that cell on by hand.</span></li>
         <li><span>The stock's broker id is saved.</span></li>
-        <li><span>The signal is intraday. Swing signals never trade real money.</span></li>
         <li><span>Today's limits on orders and daily loss are not used up.</span></li>
       </ol>
-      <p class="after-locks">Entries and exits are separate: anything that stops new real trades never stops an open real position from being closed.</p>
+      <p class="after-locks">A swing trade is held overnight as delivery shares, with a stop that stays at the broker across days. It needs three more locks: a separate swing switch (off now), a buy signal, because delivery cannot be short, and a broker account set up so the system can sell the shares without a PIN typed by hand. Swing orders are tested against a stand-in broker only. They have not been run against the real one.</p>
+      <p class="after-locks">Entries and exits are separate: anything that stops new real trades never stops an open real position from being closed. The agent is not a lock yet. If it meets its five conditions, it becomes one more.</p>
     </section>
 
     <section class="part" aria-labelledby="built-title">
@@ -335,7 +376,7 @@ footer .links a { display: inline-flex; align-items: center; min-height: 44px; c
         <div>
           <h3 class="sub" id="built-title-2">Stack</h3>
           <ul class="stack" aria-labelledby="built-title-2">
-            <li>Nx monorepo</li><li>NestJS + Prisma</li><li>Python FastAPI engine</li><li>React + Vite</li><li>PostgreSQL</li><li>Socket.io</li><li>Telegram</li><li>Docker on my own server</li>
+            <li>Nx monorepo</li><li>NestJS + Prisma</li><li>Python FastAPI engine</li><li>React + Vite</li><li>PostgreSQL</li><li>Socket.io</li><li>Telegram</li><li>AI router, free-tier models</li><li>Docker on my own server</li>
           </ul>
           <p class="intro">Strategies, backtests and the live scanner are in Python; trades, sizing, costs and cell status in the NestJS API. One settings file holds the fund size, leverage, risk cap and costs, and both read it, so the backtest and live trading can't drift apart.</p>
         </div>
@@ -345,6 +386,7 @@ footer .links a { display: inline-flex; align-items: center; min-height: 44px; c
             <li>Paper fills are still not real fills; a live order would see queues and partial fills.</li>
             <li>A single pair's backtest is not evidence: of 381 pairs with 30+ trades, the number that pass a strict bar is about what chance alone would give.</li>
             <li>The stock lists are chosen from today's liquid names, which favours stocks that went up.</li>
+            <li>The agent's verdict comes after a trade is opened, so it cannot stop one yet. That is enough to score it on paper.</li>
             <li>Not investment advice.</li>
           </ul>
         </div>
