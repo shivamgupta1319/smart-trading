@@ -197,6 +197,10 @@ model Trade {
   // this pair be paused, whatever the owner answered. Such trades are left out of the
   // agent's book.
   agentPaused            Boolean   @default(false)
+  // The plain result-date rule (ResultDate): true = entered from one day after the
+  // company's results to three days before them; false = not; null = dates not known.
+  // Nothing is blocked: it gives the agent's book a rule-only book to be compared with.
+  nearResults            Boolean?
   createdAt     DateTime  @default(now())
 
   signal        LiveSignal @relation(fields: [signalId], references: [id], onDelete: Cascade)
@@ -236,6 +240,28 @@ model AgentReview {
   proposals AgentProposal[]
 
   @@index([createdAt])
+}
+
+// A day on which a company's board considers financial results. Written by the engine's
+// daily refresh (apps/engine/result_dates.py): NSE's board-meeting feed, or Yahoo's
+// estimate of the next date where NSE has none yet.
+model ResultDate {
+  id        Int      @id @default(autoincrement())
+  symbol    String
+  date      DateTime @db.Date
+  source    String   // "NSE" | "YAHOO_ESTIMATE"
+  purpose   String?
+  fetchedAt DateTime @default(now())
+
+  @@unique([symbol, date])
+}
+
+// When the engine last looked a stock's result dates up, so "no dates" and "never
+// checked" can be told apart.
+model ResultDateCheck {
+  symbol      String   @id
+  checkedAt   DateTime @default(now())
+  nseAnswered Boolean  @default(false)
 }
 
 // The agent's verdict on one new entry, written within minutes of the entry and never

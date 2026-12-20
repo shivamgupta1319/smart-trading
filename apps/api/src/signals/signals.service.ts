@@ -5,6 +5,7 @@ import { CreateSignalDto } from "./dto/create-signal.dto";
 import { LifecycleService } from "../configs/lifecycle.service";
 import { DhanService } from "../dhan/dhan.service";
 import { AGENT_PAUSE_STANDS_DAYS } from "../agent/agent-entry";
+import { nearResults } from "../common/result-window";
 import {
   BASE_CELL_CAPITAL,
   MIN_CELL_CAPITAL,
@@ -185,6 +186,21 @@ export class SignalsService {
           include: { stock: true },
         });
 
+        // The plain result-date rule: was this entry close to the company's results?
+        // A stamp only, like the two above.
+        const symbol = sig.stock?.symbol;
+        const [resultCheck, resultDays] = symbol
+          ? await Promise.all([
+              tx.resultDateCheck.findUnique({ where: { symbol } }),
+              tx.resultDate.findMany({ where: { symbol }, select: { date: true } }),
+            ])
+          : [null, []];
+        const enteredNearResults = nearResults(sig.timestamp, {
+          checkedAt: resultCheck?.checkedAt ?? null,
+          nseAnswered: resultCheck?.nseAnswered ?? false,
+          days: resultDays.map((r) => r.date.toISOString().slice(0, 10)),
+        });
+
         await tx.trade.create({
           data: {
             signalId: sig.id,
@@ -213,6 +229,7 @@ export class SignalsService {
             alignedWithMarket: dto.alignedWithMarket ?? null,
             switchApproved: switchRule?.approved ?? null,
             agentPaused: agentPause !== null,
+            nearResults: enteredNearResults,
           },
         });
         return sig;
