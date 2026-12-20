@@ -130,6 +130,17 @@ shown under it.
 live record, and the live result next to what the backtest promised. A stock with a
 price-data problem is marked. The real-money line and switch are here too.
 
+**Agent.** A weekly review written by an AI. Every Friday at 16:05 it is given the week's
+figures (the two books, the open trades, each pair that has closed a trade) and writes what
+it sees in plain words. It may propose that a pair is paused, or nominate a Proven pair for
+real money, and it must give its reason. Each proposal has two buttons: accept or refuse.
+Accepting a pause pauses the pair, exactly as the app's own rule would. Accepting a
+nomination only records it; you still switch real money on at the Scorecard. The agent
+cannot open or close a trade, change a size or change a limit. Code checks every proposal
+first: a pause needs five closed trades on the pair, a nomination needs a Proven pair, and
+there are five proposals at most. "Write a review now" asks for one outside the Friday
+schedule. If the AI does not answer, the page says so and gives the reason.
+
 **Indexes.** The Indian indexes and sectors, the main markets of the United States,
 Europe and Asia, and oil, gold, the rupee and the US 10-year yield. Each row gives the last
 value, the change over a day, a week, a month and a year, and how far it is below its
@@ -168,7 +179,9 @@ The bot sends:
 - an alert when a trade opens, when part of it is booked, when a stop is moved and when
   it closes;
 - a **daily summary at 15:45** on trading days;
-- on **Fridays**, the week at 15:50 and everything since the start at 15:55.
+- on **Fridays**, the week at 15:50 and everything since the start at 15:55;
+- on **Fridays at 16:05**, a short note from the agent's weekly review: its opening
+  paragraph and the proposals waiting for your answer on the Agent page.
 
 Summaries are after costs, show the main book and the test book separately, and list the
 cells that changed status. They also give what the open trades are worth at today's prices,
@@ -211,7 +224,9 @@ flatters them. None passes the strictest luck test yet. See [strategies.md](stra
 1. Open the **Scorecard**. Look for cells that changed status and read the reason.
 2. Open the **Portfolio**. Compare the main book with NIFTY.
 3. Read the Friday Telegram summary.
-4. Do not switch strategies on a few days of results. Decide on months, not days.
+4. Open the **Agent** page, read the review and answer its proposals. Refusing is a fine
+   answer: the agent is on trial too.
+5. Do not switch strategies on a few days of results. Decide on months, not days.
 
 ## 11. What the app does not do yet
 
@@ -221,6 +236,8 @@ flatters them. None passes the strictest luck test yet. See [strategies.md](stra
   "Switch-approved" total on the Portfolio beside the main book. The rules take control only
   if that total stays ahead.
 - It does not trade swing signals with real money.
+- The agent does not yet check each new trade against the news, and it has no book of its
+  own yet. Those are the next steps of the plan in `docs/decisions/0001-ai-supervisor-agent.md`.
 - It checks open trades about every 100 seconds, so a stop can be noticed after the
   price has moved past it. The loss is then booked at the worse price.
 - Prices come from a free source that can be late or briefly unavailable.

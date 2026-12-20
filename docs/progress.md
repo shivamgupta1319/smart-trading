@@ -292,9 +292,15 @@ propose a pause or nominate a pair, never open a trade; its vetoes are stamped o
 and nothing is blocked; real money only after three months and 50 vetoed trades with its
 book ahead. Nothing is built.
 
-- [ ] Weekly written review with pause proposals and nominations
+- [x] Weekly written review with pause proposals and nominations (2026-12-20): Fridays at
+  16:05 and on request; an Agent page to read it and accept or refuse each proposal; a
+  short Telegram note. Code checks every proposal before it is stored. Not deployed: apply
+  migration `20261220100000_agent_review` by psql before restarting the API. Not yet seen:
+  a real answer from the AI router (only a stand-in engine was used in testing)
 - [ ] Decision record and stamp on every new entry; the agent's book on the Portfolio
-- [ ] Result-date rule in code, with its own stamp (a source for result dates is needed)
+- [ ] Result-date rule in code, with its own stamp. Source tested on 2026-12-20: the NSE
+  board-meeting feed, with Yahoo's estimate where NSE has no date yet (figures in the
+  decision record). Still to check that NSE answers from work-pc
 - [ ] Comparison with random-veto books
 - [ ] Real money for swing trades (delivery orders, overnight stops); needed before the
   agent's record can lead to real money

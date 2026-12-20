@@ -4,11 +4,13 @@ import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service';
 import { LifecycleService } from '../configs/lifecycle.service';
 import { ReportsService } from '../reports/reports.service';
-import { istClock, startOfIstWeek, summariseBook } from '../reports/digest';
+import { TelegramService } from '../telegram/telegram.service';
+import { istClock, periodLabel, startOfIstWeek, summariseBook } from '../reports/digest';
 import { lifecycleRules } from '../common/lifecycle';
 import { toNum } from '../common/money';
 import {
   checkProposals,
+  formatReviewMessage,
   MAX_PROPOSALS,
   pairsForReview,
   PAUSE_MIN_TRADES,
@@ -31,6 +33,9 @@ const ENGINE_TIMEOUT_MS = 150_000;
  * review and the proposals that pass the checks are stored. Nothing changes until the
  * owner accepts a proposal: accepting a pause pauses the pair; accepting a nomination only
  * records it (the owner switches real money on at the Scorecard, as before).
+ *
+ * The Friday review also sends a short Telegram message. One the owner asks for does not:
+ * he is on the page already.
  */
 @Injectable()
 export class AgentService implements OnModuleInit {
@@ -40,6 +45,7 @@ export class AgentService implements OnModuleInit {
     private readonly prisma: PrismaService,
     private readonly lifecycle: LifecycleService,
     private readonly reports: ReportsService,
+    private readonly telegram: TelegramService,
   ) {}
 
   onModuleInit() {
@@ -82,7 +88,7 @@ export class AgentService implements OnModuleInit {
 
     const weekKey = istClock(startOfIstWeek(istClock(now))).dateKey;
     const review = await this.prisma.agentReview.create({ data: { weekKey, trigger }, select: { id: true } });
-    void this.write(review.id, now).catch(async (e) => {
+    void this.write(review.id, now, trigger).catch(async (e) => {
       this.logger.error(`agent review ${review.id} failed: ${msg(e)}`);
       await this.prisma.agentReview
         .update({
@@ -141,7 +147,7 @@ export class AgentService implements OnModuleInit {
     return { facts: rounded(facts), pairs };
   }
 
-  private async write(id: number, now: Date) {
+  private async write(id: number, now: Date, trigger: ReviewTrigger) {
     const { facts, pairs } = await this.facts(now);
     await this.prisma.agentReview.update({ where: { id }, data: { facts } });
 
@@ -165,6 +171,7 @@ export class AgentService implements OnModuleInit {
         data: { status: 'NOT_WRITTEN', failure: answer.reason, model: answer.model, promptVersion: answer.promptVersion },
       });
       this.logger.warn(`agent review ${id} not written: ${answer.reason}`);
+      await this.tell(trigger, now, { status: 'NOT_WRITTEN', summary: null, failure: answer.reason, proposals: [] });
       return;
     }
 
@@ -182,7 +189,18 @@ export class AgentService implements OnModuleInit {
         },
       }),
     ]);
+    await this.tell(trigger, now, { status: 'WRITTEN', summary: answer.summary, failure: null, proposals: kept });
     this.logger.log(`agent review ${id} written by ${answer.model ?? 'an unnamed model'}: ${kept.length} proposals, ${dropped.length} refused by the checks`);
+  }
+
+  /** The Telegram message for a Friday review. Never throws: the review is stored either way. */
+  private async tell(trigger: ReviewTrigger, now: Date, review: Omit<Parameters<typeof formatReviewMessage>[0], 'weekLabel'>) {
+    if (trigger !== 'SCHEDULED') return;
+    try {
+      await this.telegram.sendText(formatReviewMessage({ ...review, weekLabel: periodLabel('WEEKLY', istClock(now)) }));
+    } catch (e: unknown) {
+      this.logger.warn(`agent review message not sent: ${msg(e)}`);
+    }
   }
 
   /** Newest first, with proposals. The facts are left out: they are large; see `one`. */

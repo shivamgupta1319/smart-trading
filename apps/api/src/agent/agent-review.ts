@@ -212,3 +212,48 @@ export function readEngineAnswer(body: unknown): EngineReview | EngineNoReview {
     promptVersion,
   };
 }
+
+const esc = (s: string): string => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const MESSAGE_SUMMARY_MAX = 600;
+
+export interface ReviewForMessage {
+  weekLabel: string; // e.g. "14 Dec 2026 to 18 Dec 2026"
+  status: 'WRITTEN' | 'NOT_WRITTEN';
+  summary: string | null;
+  failure: string | null;
+  proposals: Array<{ kind: ProposalKind; symbol: string; strategyName: string }>;
+}
+
+/** The first paragraph, cut at a word if it is long. */
+function opening(summary: string): string {
+  const first = summary.split(/\n\s*\n/)[0].trim();
+  if (first.length <= MESSAGE_SUMMARY_MAX) return first;
+  const cut = first.slice(0, MESSAGE_SUMMARY_MAX);
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : cut.length)}…`;
+}
+
+/**
+ * The short Telegram message after the Friday review (HTML parse mode). The full review
+ * and the buttons are on the Agent page; this only says what is waiting there.
+ */
+export function formatReviewMessage(r: ReviewForMessage): string {
+  const lines = ["<b>Smart Trading: the agent's weekly review</b>", esc(r.weekLabel), ''];
+  if (r.status === 'NOT_WRITTEN' || !r.summary) {
+    lines.push(
+      `No review was written this week. ${esc(r.failure ?? 'The reason was not recorded.')}`,
+      'You can ask for one on the Agent page.',
+    );
+    return lines.join('\n');
+  }
+  lines.push(esc(opening(r.summary)), '');
+  if (r.proposals.length === 0) {
+    lines.push('The agent proposed nothing.');
+  } else {
+    lines.push(`<b>Waiting for your answer: ${r.proposals.length}</b>`);
+    for (const p of r.proposals) {
+      lines.push(`${p.kind === 'PAUSE' ? 'Pause' : 'Nominate for real money'}: ${esc(p.symbol)} ${esc(p.strategyName.replace(/_/g, ' '))}`);
+    }
+  }
+  lines.push('', 'The full review is on the Agent page. Nothing changes until you accept.');
+  return lines.join('\n');
+}
