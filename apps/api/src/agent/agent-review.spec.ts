@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { istClock } from '../reports/digest';
 import {
   checkProposals,
+  formatReviewMessage,
   MAX_PAIRS_IN_FACTS,
   MAX_PROPOSALS,
   pairsForReview,
@@ -175,5 +176,53 @@ describe('reading the engine\'s answer', () => {
     expect(readEngineAnswer('<html>502</html>')).toEqual({
       status: 'unavailable', reason: 'The engine sent no review.', model: null, promptVersion: null,
     });
+  });
+});
+
+describe('the Telegram message after the Friday review', () => {
+  const week = '14 Dec 2026 to 18 Dec 2026';
+
+  it('gives the opening paragraph and what is waiting for an answer', () => {
+    const text = formatReviewMessage({
+      weekLabel: week,
+      status: 'WRITTEN',
+      summary: 'The closed book lost ₹1,940; open trades are <ahead>.\n\nSecond paragraph, not sent.',
+      failure: null,
+      proposals: [
+        { kind: 'PAUSE', symbol: 'KALYANKJIL', strategyName: 'RVOL_ORB' },
+        { kind: 'NOMINATE', symbol: 'M&MFIN', strategyName: 'Golden_Cross' },
+      ],
+    });
+    expect(text.split('\n')).toEqual([
+      "<b>Smart Trading: the agent's weekly review</b>",
+      week,
+      '',
+      'The closed book lost ₹1,940; open trades are &lt;ahead&gt;.',
+      '',
+      '<b>Waiting for your answer: 2</b>',
+      'Pause: KALYANKJIL RVOL ORB',
+      'Nominate for real money: M&amp;MFIN Golden Cross',
+      '',
+      'The full review is on the Agent page. Nothing changes until you accept.',
+    ]);
+  });
+
+  it('says so when the agent proposed nothing, and cuts a long opening at a word', () => {
+    const text = formatReviewMessage({
+      weekLabel: week, status: 'WRITTEN', summary: 'word '.repeat(400), failure: null, proposals: [],
+    });
+    expect(text).toContain('The agent proposed nothing.');
+    const opening = text.split('\n')[3];
+    expect(opening.length).toBeLessThanOrEqual(601);
+    expect(opening.endsWith('word…')).toBe(true);
+  });
+
+  it('gives the reason when no review was written', () => {
+    const text = formatReviewMessage({
+      weekLabel: week, status: 'NOT_WRITTEN', summary: null, failure: 'Every AI model is busy.', proposals: [],
+    });
+    expect(text).toContain('No review was written this week. Every AI model is busy.');
+    expect(text).toContain('You can ask for one on the Agent page.');
+    expect(text).not.toContain('Waiting for your answer');
   });
 });

@@ -85,6 +85,9 @@ GET        /api/configs/scorecard        # every cell: status, live record, book
 POST       /api/configs/:id/live         # the owner's real-money switch for a Proven cell
 GET        /api/dhan/status              # real-money mode and today's counters
 GET        /api/reports/digest-preview   # what the Telegram digest would say
+GET        /api/agent/reviews            # the agent's weekly reviews with their proposals
+POST       /api/agent/reviews/run        # start a review now (answers at once; poll the list)
+POST       /api/agent/proposals/:id/decision   # the owner's answer: ACCEPTED or REFUSED
 ```
 
 ## Nx Workspace Layout

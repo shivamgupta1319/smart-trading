@@ -161,7 +161,17 @@ It is not part of this decision. It needs:
 
 ## Open items
 
-- Where result dates come from, and how reliable the source is for NSE stocks.
+- Result dates: tested on 2026-12-20 on 20 stocks. The NSE board-meeting feed answered for
+  19 and gave 144 result dates over two years; Yahoo matched 126 of them within a day and
+  missed small stocks (IFCI and ATGL: 0 of 8 each). NSE knows the next date only once the
+  company announces it; Yahoo gives a next date for 14 of 20, as an estimate. Proposed: NSE
+  as the source, read once a day, with Yahoo's estimate only where NSE has none. Still to
+  check: whether NSE answers from work-pc.
 - How many calls a day the AI router can give this app.
-- Build order. Proposed: the weekly review first, then the entry stamp and the agent's
-  book, then the result-date rule, then the random-veto comparison.
+- Build order. The weekly review is built (2026-12-20). Next: the entry stamp and the
+  agent's book, then the result-date rule, then the random-veto comparison.
+
+## Decisions since
+
+- 2026-12-20, the owner: the weekly review reaches him by Telegram and on a page; with no
+  answer from the AI a trade goes ahead on the rules, with real money too.
