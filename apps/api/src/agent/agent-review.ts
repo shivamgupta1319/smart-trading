@@ -226,7 +226,7 @@ export interface ReviewForMessage {
 
 /** The first paragraph, cut at a word if it is long. */
 function opening(summary: string): string {
-  const first = summary.split(/\n\s*\n/)[0].trim();
+  const first = summary.trim().split(/\n+/)[0].trim();
   if (first.length <= MESSAGE_SUMMARY_MAX) return first;
   const cut = first.slice(0, MESSAGE_SUMMARY_MAX);
   return `${cut.slice(0, cut.lastIndexOf(' ') > 0 ? cut.lastIndexOf(' ') : cut.length)}…`;
